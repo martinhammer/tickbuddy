@@ -485,12 +485,13 @@ function openNote(): void {
 	padding-inline-end: 8px;
 }
 
-/* The drop-down's width, the label where NcSelect draws it (its .vs__selected
-   padding), so it doesn't jump to the other side when the day locks */
+/* The drop-down's width, the label ending where a locked Number's value ends
+   (the select inset plus the field's 8px padding), in line with the count and
+   the ✓; a label too long is cut with its ellipsis on that same edge */
 .lockedChoice {
 	width: var(--today-value-width);
-	padding-inline-start: calc(var(--border-radius-element) + var(--border-width-input-focused, 2px));
-	text-align: start;
+	padding-inline-end: calc(2px + 8px);
+	text-align: end;
 }
 
 /* Fills the area, so a click anywhere in it says why nothing changes */
