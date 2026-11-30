@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 // Just the Doctrine DBAL constants that OCP\DB\QueryBuilder\IQueryBuilder
-// references, with DBAL 3's values. Loaded by bootstrap.php for tests only.
+// and IExpressionBuilder reference, with DBAL 3's values. Loaded by bootstrap.php for tests only.
 
 namespace Doctrine\DBAL {
 	final class ParameterType {
@@ -16,6 +16,17 @@ namespace Doctrine\DBAL {
 	final class ArrayParameterType {
 		public const INTEGER = 101;
 		public const STRING = 102;
+	}
+}
+
+namespace Doctrine\DBAL\Query\Expression {
+	final class ExpressionBuilder {
+		public const EQ = '=';
+		public const NEQ = '<>';
+		public const LT = '<';
+		public const LTE = '<=';
+		public const GT = '>';
+		public const GTE = '>=';
 	}
 }
 
