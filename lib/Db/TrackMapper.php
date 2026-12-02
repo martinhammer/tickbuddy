@@ -17,8 +17,10 @@ class TrackMapper extends QBMapper {
 	}
 
 	/**
-	 * @param bool $forUpdate Lock the rows until the transaction ends (ignored on SQLite,
-	 *                        which locks the whole database for a write transaction)
+	 * @param bool $forUpdate Lock the rows until the transaction ends. Skipped on SQLite,
+	 *                        where Doctrine throws "Operation 'FOR UPDATE' is not
+	 *                        supported" and one writer holds the whole database anyway
+	 *                        (core's OC\Files\Cache\Propagator skips it the same way)
 	 * @param ?string[] $types Only tracks of these types, or null for every type
 	 * @return Track[]
 	 */
@@ -29,7 +31,7 @@ class TrackMapper extends QBMapper {
 			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
 			->orderBy('sort_order', 'ASC');
 		self::onlyTypes($qb, $types);
-		if ($forUpdate) {
+		if ($forUpdate && $this->db->getDatabaseProvider() !== IDBConnection::PLATFORM_SQLITE) {
 			$qb->forUpdate();
 		}
 		return $this->findEntities($qb);
