@@ -11,6 +11,7 @@ use OCA\Tickbuddy\Db\Track;
 use OCA\Tickbuddy\Db\TrackMapper;
 use OCA\Tickbuddy\Db\TrackOption;
 use OCA\Tickbuddy\Db\TrackOptionMapper;
+use OCA\Tickbuddy\Service\GoalService;
 use OCA\Tickbuddy\Service\InvalidArchiveDateException;
 use OCA\Tickbuddy\Service\InvalidTrackNameException;
 use OCA\Tickbuddy\Service\InvalidTrackTypeException;
@@ -37,6 +38,7 @@ final class TrackServiceTest extends TestCase {
 	private StrictHandling $strictHandling;
 	private IDBConnection $db;
 	private TrackService $service;
+	private GoalService $goalService;
 	private string $userId = 'testuser';
 
 	protected function setUp(): void {
@@ -50,7 +52,8 @@ final class TrackServiceTest extends TestCase {
 		$this->strictHandling = $this->createMock(StrictHandling::class);
 		$this->db = $this->createMock(IDBConnection::class);
 		$this->optionMapper = $this->createMock(TrackOptionMapper::class);
-		$this->service = new TrackService($this->trackMapper, $this->tickMapper, $this->noteMapper, $this->publicLinkMapper, $this->timeFactory, $this->strictHandling, $this->db, $this->optionMapper);
+		$this->goalService = $this->createMock(GoalService::class);
+		$this->service = new TrackService($this->trackMapper, $this->tickMapper, $this->noteMapper, $this->publicLinkMapper, $this->timeFactory, $this->strictHandling, $this->db, $this->optionMapper, $this->goalService);
 	}
 
 	/** The client sent Prefer: handling=strict: writes to archived tracks are refused. */

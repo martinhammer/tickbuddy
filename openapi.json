@@ -62,7 +62,8 @@
                                     "notesBounds",
                                     "publicLinks",
                                     "numberTracks",
-                                    "choiceTracks"
+                                    "choiceTracks",
+                                    "goals"
                                 ],
                                 "properties": {
                                     "import": {
@@ -120,6 +121,9 @@
                                         "type": "boolean"
                                     },
                                     "choiceTracks": {
+                                        "type": "boolean"
+                                    },
+                                    "goals": {
                                         "type": "boolean"
                                     }
                                 }
@@ -185,6 +189,268 @@
                                 "type": "object"
                             }
                         }
+                    },
+                    "goals": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "object"
+                            }
+                        }
+                    }
+                }
+            },
+            "Goal": {
+                "type": "object",
+                "required": [
+                    "id",
+                    "trackId",
+                    "versions"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "trackId": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "versions": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/GoalVersion"
+                        }
+                    }
+                }
+            },
+            "GoalPeriod": {
+                "type": "object",
+                "required": [
+                    "unit",
+                    "count"
+                ],
+                "properties": {
+                    "unit": {
+                        "type": "string"
+                    },
+                    "count": {
+                        "type": "integer",
+                        "format": "int64"
+                    }
+                }
+            },
+            "GoalPeriodDates": {
+                "type": "object",
+                "required": [
+                    "from",
+                    "to"
+                ],
+                "properties": {
+                    "from": {
+                        "type": "string"
+                    },
+                    "to": {
+                        "type": "string"
+                    }
+                }
+            },
+            "GoalStats": {
+                "type": "object",
+                "required": [
+                    "goalId",
+                    "versionId",
+                    "period",
+                    "progress",
+                    "state",
+                    "remaining",
+                    "daysLeft",
+                    "current",
+                    "longestStreak",
+                    "periodsMet",
+                    "periodsEvaluated",
+                    "versions"
+                ],
+                "properties": {
+                    "goalId": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "versionId": {
+                        "type": "integer",
+                        "format": "int64",
+                        "nullable": true
+                    },
+                    "period": {
+                        "nullable": true,
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/GoalPeriodDates"
+                            }
+                        ]
+                    },
+                    "progress": {
+                        "nullable": true,
+                        "anyOf": [
+                            {
+                                "type": "integer",
+                                "format": "int64"
+                            },
+                            {
+                                "type": "number",
+                                "format": "double"
+                            }
+                        ]
+                    },
+                    "state": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "remaining": {
+                        "nullable": true,
+                        "anyOf": [
+                            {
+                                "type": "integer",
+                                "format": "int64"
+                            },
+                            {
+                                "type": "number",
+                                "format": "double"
+                            }
+                        ]
+                    },
+                    "daysLeft": {
+                        "type": "integer",
+                        "format": "int64",
+                        "nullable": true
+                    },
+                    "current": {
+                        "nullable": true,
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/Run"
+                            }
+                        ]
+                    },
+                    "longestStreak": {
+                        "nullable": true,
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/Run"
+                            }
+                        ]
+                    },
+                    "periodsMet": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "periodsEvaluated": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "versions": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/GoalVersionStats"
+                        }
+                    }
+                }
+            },
+            "GoalVersion": {
+                "type": "object",
+                "required": [
+                    "id",
+                    "goalId",
+                    "comparison",
+                    "value",
+                    "value2",
+                    "aggregate",
+                    "period",
+                    "options",
+                    "since",
+                    "until"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "goalId": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "comparison": {
+                        "type": "string"
+                    },
+                    "value": {
+                        "anyOf": [
+                            {
+                                "type": "integer",
+                                "format": "int64"
+                            },
+                            {
+                                "type": "number",
+                                "format": "double"
+                            }
+                        ]
+                    },
+                    "value2": {
+                        "nullable": true,
+                        "anyOf": [
+                            {
+                                "type": "integer",
+                                "format": "int64"
+                            },
+                            {
+                                "type": "number",
+                                "format": "double"
+                            }
+                        ]
+                    },
+                    "aggregate": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "period": {
+                        "$ref": "#/components/schemas/GoalPeriod"
+                    },
+                    "options": {
+                        "type": "array",
+                        "nullable": true,
+                        "items": {
+                            "type": "integer",
+                            "format": "int64"
+                        }
+                    },
+                    "since": {
+                        "type": "string"
+                    },
+                    "until": {
+                        "type": "string",
+                        "nullable": true
+                    }
+                }
+            },
+            "GoalVersionStats": {
+                "type": "object",
+                "required": [
+                    "id",
+                    "periodsMet",
+                    "periodsEvaluated"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "periodsMet": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "periodsEvaluated": {
+                        "type": "integer",
+                        "format": "int64"
                     }
                 }
             },
@@ -205,6 +471,10 @@
                         "format": "int64"
                     },
                     "notes": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "goals": {
                         "type": "integer",
                         "format": "int64"
                     }
@@ -302,7 +572,8 @@
                     "showPrivateDesktop",
                     "showPrivateMobile",
                     "editableDaysDesktop",
-                    "editableDaysMobile"
+                    "editableDaysMobile",
+                    "firstDayOfWeek"
                 ],
                 "properties": {
                     "journalLayoutDesktop": {
@@ -322,6 +593,10 @@
                     },
                     "editableDaysMobile": {
                         "type": "string"
+                    },
+                    "firstDayOfWeek": {
+                        "type": "integer",
+                        "format": "int64"
                     }
                 }
             },
@@ -404,7 +679,8 @@
                     "firstTick",
                     "lastTick",
                     "maxValue",
-                    "minValue"
+                    "minValue",
+                    "goals"
                 ],
                 "properties": {
                     "trackId": {
@@ -497,6 +773,12 @@
                         "items": {
                             "$ref": "#/components/schemas/Run"
                         }
+                    },
+                    "goals": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/GoalStats"
+                        }
                     }
                 }
             },
@@ -568,7 +850,8 @@
                     "decimalPlaces",
                     "allowNegative",
                     "options",
-                    "orderedScale"
+                    "orderedScale",
+                    "goal"
                 ],
                 "properties": {
                     "id": {
@@ -619,6 +902,14 @@
                     "orderedScale": {
                         "type": "boolean",
                         "nullable": true
+                    },
+                    "goal": {
+                        "nullable": true,
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/GoalVersion"
+                            }
+                        ]
                     }
                 }
             },
@@ -737,6 +1028,1380 @@
                                 }
                             }
                         }
+                    },
+                    "401": {
+                        "description": "Current user is not logged in",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/ocs/v2.php/apps/tickbuddy/api/goals": {
+            "get": {
+                "operationId": "goal-index",
+                "summary": "List goals",
+                "description": "Every goal with every version, oldest first.",
+                "tags": [
+                    "goal"
+                ],
+                "security": [
+                    {
+                        "bearer_auth": []
+                    },
+                    {
+                        "basic_auth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "trackId",
+                        "in": "query",
+                        "description": "One track's goals (an archived track's too); 0 for every track's",
+                        "schema": {
+                            "type": "integer",
+                            "format": "int64",
+                            "default": 0
+                        }
+                    },
+                    {
+                        "name": "OCS-APIRequest",
+                        "in": "header",
+                        "description": "Required to be true for the API request to pass",
+                        "required": true,
+                        "schema": {
+                            "type": "boolean",
+                            "default": true
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Goals returned",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "$ref": "#/components/schemas/Goal"
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Track not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "$ref": "#/components/schemas/Error"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Current user is not logged in",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "operationId": "goal-create",
+                "summary": "Create a goal",
+                "description": "Creates the track's goal with its first version. A track has one goal for now: a second, also after the first ended, is 409 `goalExists`; add a version to it instead.\nWith an `Idempotency-Key` header (a UUID), a retry with the same key and the same parameters is answered as the first request was and changes nothing; see the `idempotencyKey` capability.",
+                "tags": [
+                    "goal"
+                ],
+                "security": [
+                    {
+                        "bearer_auth": []
+                    },
+                    {
+                        "basic_auth": []
+                    }
+                ],
+                "requestBody": {
+                    "required": false,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "trackId": {
+                                        "type": "integer",
+                                        "format": "int64",
+                                        "default": 0,
+                                        "description": "Track ID"
+                                    },
+                                    "comparison": {
+                                        "type": "string",
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "\"atLeast\", \"atMost\", \"exactly\" or \"between\""
+                                    },
+                                    "value": {
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "Yes/No and Choice: days, 0 to the days the period holds; Counter: a whole number, 0 to 2147483647; Number: a number at the track's decimal places. For between, the lower end. At least starts at 1 on every type but Number",
+                                        "anyOf": [
+                                            {
+                                                "type": "string"
+                                            },
+                                            {
+                                                "type": "integer",
+                                                "format": "int64"
+                                            },
+                                            {
+                                                "type": "number",
+                                                "format": "double"
+                                            },
+                                            {
+                                                "type": "boolean"
+                                            }
+                                        ]
+                                    },
+                                    "value2": {
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "Between only: the upper end, above `value`",
+                                        "anyOf": [
+                                            {
+                                                "type": "string"
+                                            },
+                                            {
+                                                "type": "integer",
+                                                "format": "int64"
+                                            },
+                                            {
+                                                "type": "number",
+                                                "format": "double"
+                                            },
+                                            {
+                                                "type": "boolean"
+                                            }
+                                        ]
+                                    },
+                                    "aggregate": {
+                                        "type": "string",
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "Number only: \"sum\" or \"average\"; on a day period \"average\" or nothing"
+                                    },
+                                    "period": {
+                                        "type": "object",
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "`unit` \"day\", \"week\" or \"month\"; `count` 1 to 99 (a day's is 1). Form-encoded as `period[unit]` and `period[count]`",
+                                        "properties": {
+                                            "unit": {
+                                                "type": "string"
+                                            },
+                                            "count": {
+                                                "oneOf": [
+                                                    {
+                                                        "type": "string"
+                                                    },
+                                                    {
+                                                        "type": "integer",
+                                                        "format": "int64"
+                                                    }
+                                                ]
+                                            }
+                                        }
+                                    },
+                                    "options": {
+                                        "type": "array",
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "Choice only: the chosen options' places (1 for the first), at least one, each once. Form-encoded as `options[]`",
+                                        "items": {
+                                            "oneOf": [
+                                                {
+                                                    "type": "string"
+                                                },
+                                                {
+                                                    "type": "integer",
+                                                    "format": "int64"
+                                                }
+                                            ]
+                                        }
+                                    },
+                                    "since": {
+                                        "type": "string",
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "The first day (YYYY-MM-DD), not after today; today if omitted. Earlier days count from the period holding it"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "parameters": [
+                    {
+                        "name": "OCS-APIRequest",
+                        "in": "header",
+                        "description": "Required to be true for the API request to pass",
+                        "required": true,
+                        "schema": {
+                            "type": "boolean",
+                            "default": true
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Goal created. With `Idempotency-Key`: a repeat of an earlier request answers as that request did, and changes nothing",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "$ref": "#/components/schemas/Goal"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "A field or the date is wrong, or `Idempotency-Key` is not a UUID; nothing written",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "$ref": "#/components/schemas/Error"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Track not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "$ref": "#/components/schemas/Error"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "The track already has a goal (`goalExists`), or a request with the same `Idempotency-Key` is still being handled",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "$ref": "#/components/schemas/Error"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "This `Idempotency-Key` was used for another request; nothing written",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "$ref": "#/components/schemas/Error"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "423": {
+                        "description": "The track is archived, for every client; nothing written",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "$ref": "#/components/schemas/Error"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Current user is not logged in",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/ocs/v2.php/apps/tickbuddy/api/goals/{id}/versions": {
+            "post": {
+                "operationId": "goal-add-version",
+                "summary": "Add a goal version",
+                "description": "The goal changes from `since` on (\"New goal from this period\", or a new goal after the last one ended). A running current version ends that day. Fields as on create.\nWith an `Idempotency-Key` header, a retry answers as the first request did.",
+                "tags": [
+                    "goal"
+                ],
+                "security": [
+                    {
+                        "bearer_auth": []
+                    },
+                    {
+                        "basic_auth": []
+                    }
+                ],
+                "requestBody": {
+                    "required": false,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "comparison": {
+                                        "type": "string",
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "As on create"
+                                    },
+                                    "value": {
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "As on create",
+                                        "anyOf": [
+                                            {
+                                                "type": "string"
+                                            },
+                                            {
+                                                "type": "integer",
+                                                "format": "int64"
+                                            },
+                                            {
+                                                "type": "number",
+                                                "format": "double"
+                                            },
+                                            {
+                                                "type": "boolean"
+                                            }
+                                        ]
+                                    },
+                                    "value2": {
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "As on create",
+                                        "anyOf": [
+                                            {
+                                                "type": "string"
+                                            },
+                                            {
+                                                "type": "integer",
+                                                "format": "int64"
+                                            },
+                                            {
+                                                "type": "number",
+                                                "format": "double"
+                                            },
+                                            {
+                                                "type": "boolean"
+                                            }
+                                        ]
+                                    },
+                                    "aggregate": {
+                                        "type": "string",
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "As on create"
+                                    },
+                                    "period": {
+                                        "type": "object",
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "As on create",
+                                        "properties": {
+                                            "unit": {
+                                                "type": "string"
+                                            },
+                                            "count": {
+                                                "oneOf": [
+                                                    {
+                                                        "type": "string"
+                                                    },
+                                                    {
+                                                        "type": "integer",
+                                                        "format": "int64"
+                                                    }
+                                                ]
+                                            }
+                                        }
+                                    },
+                                    "options": {
+                                        "type": "array",
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "As on create",
+                                        "items": {
+                                            "oneOf": [
+                                                {
+                                                    "type": "string"
+                                                },
+                                                {
+                                                    "type": "integer",
+                                                    "format": "int64"
+                                                }
+                                            ]
+                                        }
+                                    },
+                                    "since": {
+                                        "type": "string",
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "The version's first day (YYYY-MM-DD), not after today; today if omitted. After the current version's first day, or, with no current version, on or after the last one's end"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "Goal ID",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int64"
+                        }
+                    },
+                    {
+                        "name": "OCS-APIRequest",
+                        "in": "header",
+                        "description": "Required to be true for the API request to pass",
+                        "required": true,
+                        "schema": {
+                            "type": "boolean",
+                            "default": true
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Version added, the whole goal. With `Idempotency-Key`: a repeat answers as the first request did",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "$ref": "#/components/schemas/Goal"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "A field or the date is wrong, or `Idempotency-Key` is not a UUID; nothing written",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "$ref": "#/components/schemas/Error"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Goal not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "$ref": "#/components/schemas/Error"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "`since` clashes with the other versions (`goalDatesOverlap`), or a request with the same `Idempotency-Key` is still being handled",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "$ref": "#/components/schemas/Error"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "This `Idempotency-Key` was used for another request; nothing written",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "$ref": "#/components/schemas/Error"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "423": {
+                        "description": "The track is archived; nothing written",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "$ref": "#/components/schemas/Error"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Current user is not logged in",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/ocs/v2.php/apps/tickbuddy/api/goals/{id}/versions/{versionId}": {
+            "put": {
+                "operationId": "goal-update-version",
+                "summary": "Fix or end a goal version",
+                "description": "Either every goal field, to fix the version in place for its whole life (its periods are evaluated again; its dates stay), or `until` alone, to end the current version on that day (\"End goal\"). Not both.",
+                "tags": [
+                    "goal"
+                ],
+                "security": [
+                    {
+                        "bearer_auth": []
+                    },
+                    {
+                        "basic_auth": []
+                    }
+                ],
+                "requestBody": {
+                    "required": false,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "comparison": {
+                                        "type": "string",
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "As on create"
+                                    },
+                                    "value": {
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "As on create",
+                                        "anyOf": [
+                                            {
+                                                "type": "string"
+                                            },
+                                            {
+                                                "type": "integer",
+                                                "format": "int64"
+                                            },
+                                            {
+                                                "type": "number",
+                                                "format": "double"
+                                            },
+                                            {
+                                                "type": "boolean"
+                                            }
+                                        ]
+                                    },
+                                    "value2": {
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "As on create",
+                                        "anyOf": [
+                                            {
+                                                "type": "string"
+                                            },
+                                            {
+                                                "type": "integer",
+                                                "format": "int64"
+                                            },
+                                            {
+                                                "type": "number",
+                                                "format": "double"
+                                            },
+                                            {
+                                                "type": "boolean"
+                                            }
+                                        ]
+                                    },
+                                    "aggregate": {
+                                        "type": "string",
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "As on create"
+                                    },
+                                    "period": {
+                                        "type": "object",
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "As on create",
+                                        "properties": {
+                                            "unit": {
+                                                "type": "string"
+                                            },
+                                            "count": {
+                                                "oneOf": [
+                                                    {
+                                                        "type": "string"
+                                                    },
+                                                    {
+                                                        "type": "integer",
+                                                        "format": "int64"
+                                                    }
+                                                ]
+                                            }
+                                        }
+                                    },
+                                    "options": {
+                                        "type": "array",
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "As on create",
+                                        "items": {
+                                            "oneOf": [
+                                                {
+                                                    "type": "string"
+                                                },
+                                                {
+                                                    "type": "integer",
+                                                    "format": "int64"
+                                                }
+                                            ]
+                                        }
+                                    },
+                                    "until": {
+                                        "type": "string",
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "End only: the first day the goal no longer applies (YYYY-MM-DD), after the version's first day and not after today"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "Goal ID",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int64"
+                        }
+                    },
+                    {
+                        "name": "versionId",
+                        "in": "path",
+                        "description": "Version ID",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int64"
+                        }
+                    },
+                    {
+                        "name": "OCS-APIRequest",
+                        "in": "header",
+                        "description": "Required to be true for the API request to pass",
+                        "required": true,
+                        "schema": {
+                            "type": "boolean",
+                            "default": true
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Version fixed or ended, the whole goal",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "$ref": "#/components/schemas/Goal"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "A field or the date is wrong, or both fields and `until` were sent; nothing written",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "$ref": "#/components/schemas/Error"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Goal or version not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "$ref": "#/components/schemas/Error"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "The version isn't the current one, or `until` isn't after its start (`goalDatesOverlap`)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "$ref": "#/components/schemas/Error"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "423": {
+                        "description": "The track is archived; nothing written",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "$ref": "#/components/schemas/Error"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Current user is not logged in",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "operationId": "goal-destroy-version",
+                "summary": "Delete a goal version",
+                "description": "Its days become a gap without a goal; the versions either side keep their dates. Deleting the only version deletes the goal. Works on an archived track as on an active one.",
+                "tags": [
+                    "goal"
+                ],
+                "security": [
+                    {
+                        "bearer_auth": []
+                    },
+                    {
+                        "basic_auth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "Goal ID",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int64"
+                        }
+                    },
+                    {
+                        "name": "versionId",
+                        "in": "path",
+                        "description": "Version ID",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int64"
+                        }
+                    },
+                    {
+                        "name": "OCS-APIRequest",
+                        "in": "header",
+                        "description": "Required to be true for the API request to pass",
+                        "required": true,
+                        "schema": {
+                            "type": "boolean",
+                            "default": true
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Version deleted, also when it already was"
+                    },
+                    "404": {
+                        "description": "Goal not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "$ref": "#/components/schemas/Error"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Current user is not logged in",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/ocs/v2.php/apps/tickbuddy/api/goals/{id}": {
+            "delete": {
+                "operationId": "goal-destroy",
+                "summary": "Delete a goal",
+                "description": "Deletes the goal and every version, and so their results. Ticks and notes aren't affected. Works on an archived track as on an active one.",
+                "tags": [
+                    "goal"
+                ],
+                "security": [
+                    {
+                        "bearer_auth": []
+                    },
+                    {
+                        "basic_auth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "Goal ID",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int64"
+                        }
+                    },
+                    {
+                        "name": "OCS-APIRequest",
+                        "in": "header",
+                        "description": "Required to be true for the API request to pass",
+                        "required": true,
+                        "schema": {
+                            "type": "boolean",
+                            "default": true
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Goal deleted, also when it already was"
                     },
                     "401": {
                         "description": "Current user is not logged in",
@@ -2807,6 +4472,7 @@
             "get": {
                 "operationId": "preferences-index",
                 "summary": "Get the current user's preferences",
+                "description": "The six toolbar choices are the web's own. `firstDayOfWeek` (0 Sunday to 6 Saturday) is the user's first day of the week as Nextcloud has it (Personal settings, else the locale's), read-only, the day goals' weeks start on; see the `goals` capability.",
                 "tags": [
                     "preferences"
                 ],
@@ -2894,7 +4560,7 @@
             "put": {
                 "operationId": "preferences-update",
                 "summary": "Update the current user's preferences",
-                "description": "Only the fields sent change. Every value is checked before anything is saved, so one unknown value saves nothing.",
+                "description": "Only the fields sent change. Every value is checked before anything is saved, so one unknown value saves nothing. `firstDayOfWeek` can't be changed here (it is Nextcloud's) and is ignored if sent.",
                 "tags": [
                     "preferences"
                 ],
@@ -6404,7 +8070,7 @@
             },
             "delete": {
                 "operationId": "track-destroy",
-                "summary": "Delete a track and its ticks, notes, options and public links",
+                "summary": "Delete a track and its ticks, notes, options, public links and goals",
                 "tags": [
                     "track"
                 ],
@@ -6723,12 +8389,16 @@
     },
     "tags": [
         {
+            "name": "goal",
+            "description": "Goals (flag `goals`): one goal per track for now, which keeps its id while its versions change. Progress, states and goal streaks are in `GET /api/stats` (`goals`), worked out on the server."
+        },
+        {
             "name": "ping",
             "description": "The address a public link holds: a script, a home automation or anything that can open a web address ticks or reads one track with it, without signing in. The link's owner is the user, whoever calls: there is no `$userId` here, as Nextcloud would inject the caller's session on a public page (or null)."
         },
         {
             "name": "preferences",
-            "description": "The web's toolbar choices, one value per device class (desktop, mobile). Only the web reads these; other clients keep their own."
+            "description": "The web's toolbar choices, one value per device class (desktop, mobile). Only the web reads these; other clients keep their own. Beside them, read-only, `firstDayOfWeek`: the user's Nextcloud setting, not Tickbuddy's, which every client may read (goals' weeks start on it)."
         },
         {
             "name": "public_link",

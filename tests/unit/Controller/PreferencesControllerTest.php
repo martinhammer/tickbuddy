@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Controller;
 
 use OCA\Tickbuddy\Controller\PreferencesController;
+use OCA\Tickbuddy\Service\WeekStart;
 use OCP\Config\IUserConfig;
 use OCP\IRequest;
 use PHPUnit\Framework\TestCase;
@@ -17,10 +18,18 @@ final class PreferencesControllerTest extends TestCase {
 		'showPrivateMobile' => false,
 		'editableDaysDesktop' => 'allDays',
 		'editableDaysMobile' => 'activeDay',
+		'firstDayOfWeek' => 1,
 	];
 
 	/** @var array<string, string|bool> user config of the test user, by key */
 	private array $stored = [];
+
+	private WeekStart $weekStart;
+
+	protected function setUp(): void {
+		$this->weekStart = $this->createMock(WeekStart::class);
+		$this->weekStart->method('forUser')->willReturn(1);
+	}
 
 	private function controller(): PreferencesController {
 		$config = $this->createMock(IUserConfig::class);
@@ -38,7 +47,7 @@ final class PreferencesControllerTest extends TestCase {
 			$this->stored[$key] = $value;
 			return true;
 		});
-		return new PreferencesController('tickbuddy', $this->createMock(IRequest::class), $config, 'testuser');
+		return new PreferencesController('tickbuddy', $this->createMock(IRequest::class), $config, $this->weekStart, 'testuser');
 	}
 
 	public function testNothingStoredAnswersTheStartingValues(): void {
@@ -139,5 +148,16 @@ final class PreferencesControllerTest extends TestCase {
 		$this->assertSame(200, $response->getStatus());
 		$this->assertSame([], $this->stored);
 		$this->assertSame(self::STARTING, $response->getData());
+	}
+
+	public function testFirstDayOfWeekIsNextcloudsAndCantBeChangedHere(): void {
+		$this->weekStart = $this->createMock(WeekStart::class);
+		$this->weekStart->method('forUser')->with('testuser')->willReturn(0);
+
+		// Nextcloud drops a parameter the method doesn't take: `firstDayOfWeek` sent changes nothing
+		$response = $this->controller()->update();
+
+		$this->assertSame(0, $response->getData()['firstDayOfWeek']);
+		$this->assertSame([], $this->stored);
 	}
 }

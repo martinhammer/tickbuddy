@@ -31,6 +31,12 @@ final class ErrorReason {
 	public const PUBLIC_LINK_NOT_FOUND = 'publicLinkNotFound';
 	/** 404: the Choice track has no option at this place */
 	public const OPTION_NOT_FOUND = 'optionNotFound';
+	/** 404: the goal doesn't exist or isn't the user's, or the version isn't the goal's */
+	public const GOAL_NOT_FOUND = 'goalNotFound';
+	/** 409: the track already has a goal (ended or not) */
+	public const GOAL_EXISTS = 'goalExists';
+	/** 409: a goal version's dates clash with another version's */
+	public const GOAL_DATES_OVERLAP = 'goalDatesOverlap';
 	/** 409: other writers kept changing the note while appending */
 	public const NOTE_CONFLICT = 'noteConflict';
 	/** 409: the database refused a track change */

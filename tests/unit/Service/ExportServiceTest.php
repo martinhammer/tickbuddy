@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Service;
 
+use OCA\Tickbuddy\Db\Goal;
+use OCA\Tickbuddy\Db\GoalVersion;
 use OCA\Tickbuddy\Db\Note;
 use OCA\Tickbuddy\Db\NoteMapper;
 use OCA\Tickbuddy\Db\Tick;
@@ -13,6 +15,8 @@ use OCA\Tickbuddy\Db\TrackMapper;
 use OCA\Tickbuddy\Db\TrackOption;
 use OCA\Tickbuddy\Db\TrackOptionMapper;
 use OCA\Tickbuddy\Service\ExportService;
+use OCA\Tickbuddy\Service\GoalRecord;
+use OCA\Tickbuddy\Service\GoalService;
 use PHPUnit\Framework\TestCase;
 
 final class ExportServiceTest extends TestCase {
@@ -21,6 +25,7 @@ final class ExportServiceTest extends TestCase {
 	private TrackMapper $trackMapper;
 	private TrackOptionMapper $optionMapper;
 	private ExportService $service;
+	private GoalService $goalService;
 	private string $userId = 'testuser';
 
 	protected function setUp(): void {
@@ -28,7 +33,8 @@ final class ExportServiceTest extends TestCase {
 		$this->noteMapper = $this->createMock(NoteMapper::class);
 		$this->trackMapper = $this->createMock(TrackMapper::class);
 		$this->optionMapper = $this->createMock(TrackOptionMapper::class);
-		$this->service = new ExportService($this->trackMapper, $this->tickMapper, $this->noteMapper, $this->optionMapper);
+		$this->goalService = $this->createMock(GoalService::class);
+		$this->service = new ExportService($this->trackMapper, $this->tickMapper, $this->noteMapper, $this->optionMapper, $this->goalService);
 	}
 
 	private function makeTrack(int $id, string $name, string $type, int $sortOrder, bool $private = false, ?string $archivedAt = null): Track {
@@ -251,5 +257,54 @@ final class ExportServiceTest extends TestCase {
 			['name' => "Mum's mood", 'type' => 'choice', 'sortOrder' => 3, 'private' => true, 'options' => ['Excited', 'Happy'], 'orderedScale' => true],
 		], $result['tracks']);
 		$this->assertSame('[10.45,0,-72,2]', json_encode(array_column($result['ticks'], 'value')));
+	}
+
+	// --- Goals ---
+
+	public function testNoGoalsKeepsTheFileAsBefore(): void {
+		$this->trackMapper->method('findAllByUser')->willReturn([$this->makeTrack(10, 'Exercise', 'boolean', 1)]);
+		$this->tickMapper->method('findAllByUser')->willReturn([]);
+
+		$this->assertSame(['version', 'exportedAt', 'tracks', 'ticks'], array_keys($this->service->export($this->userId, true)));
+	}
+
+	public function testGoalsOfExportedTracksWithOnlyWhatIsSet(): void {
+		$this->trackMapper->method('findAllByUser')->willReturn([
+			$this->makeTrack(10, 'Weight', 'number', 1),
+			$this->makeTrack(20, 'Diary', 'boolean', 2, true),
+		]);
+		$this->tickMapper->method('findAllByUser')->willReturn([]);
+		$goal = new Goal();
+		$goal->setId(12);
+		$goal->setTrackId(10);
+		$old = new GoalVersion();
+		$old->setId(30);
+		$old->setComparison('atMost');
+		$old->setValue(72000);
+		$old->setAggregate('average');
+		$old->setPeriodUnit('week');
+		$old->setPeriodCount(1);
+		$old->setSinceDate('2026-10-05');
+		$old->setUntilDate('2026-12-02');
+		$new = new GoalVersion();
+		$new->setId(41);
+		$new->setComparison('between');
+		$new->setValue(70000);
+		$new->setValue2(72500);
+		$new->setAggregate('average');
+		$new->setPeriodUnit('week');
+		$new->setPeriodCount(1);
+		$new->setSinceDate('2026-12-02');
+		$private = new Goal();
+		$private->setId(13);
+		$private->setTrackId(20);
+		$this->goalService->method('list')->willReturn([new GoalRecord($goal, [$old, $new], []), new GoalRecord($private, [$new], [])]);
+
+		$result = $this->service->export($this->userId, false);
+
+		$this->assertSame([['track' => 'Weight', 'versions' => [
+			['comparison' => 'atMost', 'value' => 72, 'aggregate' => 'average', 'period' => ['unit' => 'week', 'count' => 1], 'since' => '2026-10-05', 'until' => '2026-12-02'],
+			['comparison' => 'between', 'value' => 70, 'value2' => 72.5, 'aggregate' => 'average', 'period' => ['unit' => 'week', 'count' => 1], 'since' => '2026-12-02'],
+		]]], $result['goals']);
 	}
 }

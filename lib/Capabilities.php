@@ -63,6 +63,7 @@ class Capabilities implements ICapability {
 	 *             publicLinks: bool,
 	 *             numberTracks: bool,
 	 *             choiceTracks: bool,
+	 *             goals: bool,
 	 *         },
 	 *     },
 	 * }
@@ -133,6 +134,11 @@ class Capabilities implements ICapability {
 					// `set` on it, `includeAllTypes` as above, and the option rename
 					// PUT /api/tracks/{id}/options/{value}, which older servers 404.
 					'choiceTracks' => true,
+					// Goals: GET/POST /api/goals, POST /api/goals/{id}/versions,
+					// PUT/DELETE /api/goals/{id}/versions/{versionId}, DELETE /api/goals/{id};
+					// `goal` on tracks, `goals` in stats and `firstDayOfWeek` in
+					// preferences. Older servers 404 the routes and leave the fields out.
+					'goals' => true,
 				],
 			],
 		];

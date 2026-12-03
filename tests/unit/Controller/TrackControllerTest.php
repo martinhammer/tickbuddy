@@ -8,6 +8,7 @@ use OCA\Tickbuddy\Controller\TrackController;
 use OCA\Tickbuddy\Db\IdempotencyKeyMapper;
 use OCA\Tickbuddy\Db\Track;
 use OCA\Tickbuddy\Db\TrackOption;
+use OCA\Tickbuddy\Service\GoalService;
 use OCA\Tickbuddy\Service\IdempotencyService;
 use OCA\Tickbuddy\Service\InvalidTrackTypeException;
 use OCA\Tickbuddy\Service\InvalidValueException;
@@ -29,8 +30,10 @@ use Psr\Log\LoggerInterface;
 final class TrackControllerTest extends TestCase {
 	private TrackService $tracks;
 	private PublicLinkService $links;
+	private GoalService $goals;
 
 	protected function setUp(): void {
+		$this->goals = $this->createMock(GoalService::class);
 		$this->tracks = $this->createMock(TrackService::class);
 		$this->links = $this->createMock(PublicLinkService::class);
 	}
@@ -38,7 +41,7 @@ final class TrackControllerTest extends TestCase {
 	private function controller(): TrackController {
 		$request = $this->createMock(IRequest::class);
 		$idempotency = new IdempotencyService($request, $this->createMock(IdempotencyKeyMapper::class), $this->createMock(ITimeFactory::class), $this->createMock(LoggerInterface::class));
-		return new TrackController('tickbuddy', $request, $this->tracks, $this->links, $idempotency, 'testuser', $this->createMock(LoggerInterface::class));
+		return new TrackController('tickbuddy', $request, $this->tracks, $this->links, $idempotency, 'testuser', $this->createMock(LoggerInterface::class), $this->goals);
 	}
 
 	private function makeTrack(int $id, ?string $archivedAt = null): Track {
@@ -212,5 +215,36 @@ final class TrackControllerTest extends TestCase {
 		$this->assertSame(['id' => '\d+', 'value' => '\d+'], $route->getRequirements());
 		$this->assertSame(1, preg_match('/^' . $route->getRequirements()['value'] . '$/', '2'));
 		$this->assertSame(0, preg_match('/^' . $route->getRequirements()['value'] . '$/', 'x'));
+	}
+
+	// --- goal ---
+
+	public function testEveryListedTrackCarriesItsCurrentGoal(): void {
+		$this->tracks->method('findAll')->willReturn([$this->makeTrack(1), $this->makeTrack(2)]);
+		$goal = ['id' => 41, 'goalId' => 12, 'comparison' => 'atLeast', 'value' => 3, 'value2' => null, 'aggregate' => null, 'period' => ['unit' => 'week', 'count' => 1], 'options' => null, 'since' => '2026-11-30', 'until' => null];
+		$this->goals->expects($this->once())->method('currentFor')->willReturn([2 => $goal]);
+
+		$data = $this->controller()->index()->getData();
+
+		$this->assertSame([null, $goal], array_column($data, 'goal'));
+	}
+
+	public function testANewTracksGoalIsNull(): void {
+		$this->tracks->method('create')->willReturn($this->makeTrack(4));
+		$this->goals->expects($this->never())->method('currentFor');
+
+		$this->assertNull($this->controller()->create('Run', 'boolean')->getData()['goal']);
+	}
+
+	public function testUpdateReorderAndRenameCarryTheGoal(): void {
+		$goal = ['id' => 41, 'goalId' => 12, 'comparison' => 'atMost', 'value' => 1, 'value2' => null, 'aggregate' => null, 'period' => ['unit' => 'day', 'count' => 1], 'options' => [2], 'since' => '2026-11-30', 'until' => null];
+		$this->goals->method('currentFor')->willReturn([1 => $goal]);
+		$this->tracks->method('update')->willReturn($this->makeTrack(1));
+		$this->tracks->method('reorder')->willReturn([$this->makeTrack(1)]);
+		$this->tracks->method('renameOption')->willReturn($this->makeTrack(1));
+
+		$this->assertSame($goal, $this->controller()->update(1, 'Run')->getData()['goal']);
+		$this->assertSame($goal, $this->controller()->reorder([1])->getData()[0]['goal']);
+		$this->assertSame($goal, $this->controller()->renameOption(1, 2, 'OK')->getData()['goal']);
 	}
 }

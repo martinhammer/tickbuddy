@@ -38,10 +38,10 @@ changing what it covers.
 - **New track types join `VALID_TYPES`, never `BASE_TYPES`**, and get a flag;
   reads list them only with `includeAllTypes=true`.
 - **`Idempotency-Key`:** never change the fingerprint recipe; adding a parameter
-  to one of the five unsafe writes changes its fingerprint (harmless only between
+  to a write that honours the key changes its fingerprint (harmless only between
   releases); a new unsafe write needs its own flag before it honours the key.
-- **Streak and stats maths lives on the server** (`StatsService`), the one
-  implementation every client reads.
+- **Streak, stats and goal maths lives on the server** (`StatsService`,
+  `GoalEvaluator`), the one implementation every client reads.
 - **Sparse storage:** no tick row means no / zero for Yes/No and Counter, no
   value (`null`, never 0) for Number and Choice.
 - **Track type is immutable.**
@@ -91,7 +91,7 @@ composer openapi     # regenerate openapi.json from the docblocks
 ```
 
 One PHP test:
-`vendor-bin/phpunit/vendor/bin/phpunit tests/unit/Controller/ApiTest.php -c tests/phpunit.xml`
+`vendor/bin/phpunit tests/unit/Controller/ApiTest.php -c tests/phpunit.xml`
 
 **CI** follows the `nextcloud/.github` org templates (nextcloud `github-ci` skill).
 `assign.yml` is the only workflow of our own. Deliberate changes, re-applied by

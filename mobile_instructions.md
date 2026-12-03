@@ -196,14 +196,17 @@ Same headers as every other call (`OCS-APIRequest: true`, `Accept: application/j
     "idempotencyKey": true,
     "trackFilter": true,
     "notesBounds": true,
-    "publicLinks": true
+    "publicLinks": true,
+    "numberTracks": true,
+    "choiceTracks": true,
+    "goals": true
   }
 }
 ```
 
 - **`version`** — the installed app version string (from `info.xml`). Show it in an "About" / server-info screen.
 - **`apiVersion`** — an integer contract version for the client-facing API. Bumped on a breaking change. Branch on this, not on `version`, when you need to gate behavior.
-- **`features`** — capability flags. Treat every flag as **optional and possibly absent**: if the whole `tickbuddy` key is missing, the app isn't installed on that server (fail the connection with a clear message). If a specific flag is missing, assume `false`. Four flags gate optional behaviour: `tickBounds` (`GET /api/ticks/bounds` exists — see §3; absent on older servers, where that route 404s), `archivedTracks` (tracks can be archived and restored — see §3 `PUT /api/tracks/{id}`; an older server silently ignores the `archived` field and answers 200 without archiving, so **don't offer archive or restore without this flag**), `counterIncrement` (`POST /api/ticks/increment` exists — see §3 and §4), `booleanSet` (`POST /api/ticks/set` also takes yes/no tracks — see §3; an older server answers `400` there), `stats` (`GET /api/stats` exists — see §3; absent on older servers, where that route 404s), `notes` (notes on a track's day — see §3 Notes; an older server 404s the `/api/notes` routes and **silently ignores `note` on tick calls**, so never send one without this flag), `statsPeriod` (`GET /api/stats` takes `from` and `to` — see §3 Stats; an older server ignores both and answers all-time stats as if they were the period's, so **never send them without this flag**), `notesAppend` (`POST /api/notes/append` and `appendNote` on tick calls exist, and notes hold up to 500 characters — see §3 Notes; an older notes build 404s the route and **silently ignores `appendNote`**, so never send one without this flag), `idempotencyKey` (`POST /api/tracks`, `toggle`, `set`, `increment` and `POST /api/notes/append` honour `Idempotency-Key` — see Retrying writes safely above; an older server ignores the header, so **a retried increment can count twice there**), `trackFilter` (`GET /api/ticks` and `GET /api/notes` take `trackId` — see §3; an older server ignores it and answers every track, so **never assume the answer holds only the track asked for without this flag**), `notesBounds` (`GET /api/notes/bounds` exists — see §3 Notes; absent on older servers, where that route 404s), `publicLinks` (the `/api/public-links` endpoints, `publicLinkCount` on tracks, and the call — see §3 Public links; older servers 404 the routes), `numberTracks` and `choiceTracks` (the two track types, their fields, `set` on them, `includeAllTypes` on the reads, and for Choice `PUT /api/tracks/{id}/options/{value}` — see §2 Track; an older server refuses the types on create and ignores `includeAllTypes`), plus `syncDelta`, which will flip to `true` in a future backend (see §4): a "changed since X" delta endpoint exists. Gate those code paths on the flags so the app lights them up automatically when the server is upgraded — no client release required.
+- **`features`** — capability flags. Treat every flag as **optional and possibly absent**: if the whole `tickbuddy` key is missing, the app isn't installed on that server (fail the connection with a clear message). If a specific flag is missing, assume `false`. Four flags gate optional behaviour: `tickBounds` (`GET /api/ticks/bounds` exists — see §3; absent on older servers, where that route 404s), `archivedTracks` (tracks can be archived and restored — see §3 `PUT /api/tracks/{id}`; an older server silently ignores the `archived` field and answers 200 without archiving, so **don't offer archive or restore without this flag**), `counterIncrement` (`POST /api/ticks/increment` exists — see §3 and §4), `booleanSet` (`POST /api/ticks/set` also takes yes/no tracks — see §3; an older server answers `400` there), `stats` (`GET /api/stats` exists — see §3; absent on older servers, where that route 404s), `notes` (notes on a track's day — see §3 Notes; an older server 404s the `/api/notes` routes and **silently ignores `note` on tick calls**, so never send one without this flag), `statsPeriod` (`GET /api/stats` takes `from` and `to` — see §3 Stats; an older server ignores both and answers all-time stats as if they were the period's, so **never send them without this flag**), `notesAppend` (`POST /api/notes/append` and `appendNote` on tick calls exist, and notes hold up to 500 characters — see §3 Notes; an older notes build 404s the route and **silently ignores `appendNote`**, so never send one without this flag), `idempotencyKey` (`POST /api/tracks`, `toggle`, `set`, `increment` and `POST /api/notes/append` honour `Idempotency-Key` — see Retrying writes safely above; an older server ignores the header, so **a retried increment can count twice there**), `trackFilter` (`GET /api/ticks` and `GET /api/notes` take `trackId` — see §3; an older server ignores it and answers every track, so **never assume the answer holds only the track asked for without this flag**), `notesBounds` (`GET /api/notes/bounds` exists — see §3 Notes; absent on older servers, where that route 404s), `publicLinks` (the `/api/public-links` endpoints, `publicLinkCount` on tracks, and the call — see §3 Public links; older servers 404 the routes), `numberTracks` and `choiceTracks` (the two track types, their fields, `set` on them, `includeAllTypes` on the reads, and for Choice `PUT /api/tracks/{id}/options/{value}` — see §2 Track; an older server refuses the types on create and ignores `includeAllTypes`), `goals` (the `/api/goals` endpoints, `goal` on tracks, `goals` in stats and `firstDayOfWeek` in preferences — see §3 Goals; an older server 404s the routes and leaves the fields out), plus `syncDelta`, which will flip to `true` in a future backend (see §4): a "changed since X" delta endpoint exists. Gate those code paths on the flags so the app lights them up automatically when the server is upgraded — no client release required.
 
 Recommended usage: fetch capabilities once right after credential validation and cache it (refresh on app update or daily). A present `data.capabilities.tickbuddy` also doubles as a clean "is Tickbuddy installed here?" check during onboarding.
 
@@ -228,6 +231,7 @@ decimalPlaces int?     number only: 0..3, the decimals shown and kept on entry; 
 allowNegative bool?    number only: whether a value below 0 can be entered; null on other types
 options     list?      choice only: [{"value": 1, "label": "Excited"}, …] in place order; null on other types
 orderedScale bool?     choice only: whether the options are a scale (shaded by place); null on other types
+goal        object?    the current goal version (features.goals; absent on older servers), see §3 Goals; null without one
 ```
 
 - **Number and Choice** (`features.numberTracks`, `features.choiceTracks`). `GET /api/tracks`, `/api/ticks`, `/api/notes`, `/api/stats` and the reorder's answer **leave them out unless you send `includeAllTypes=true`**, so a client that predates them never meets them. Send it only once your client can show them (read-only with "update required" is fine), and on stats too. `trackId` answers its track whatever its type, without the flag. `bounds` and the export always cover every track.
@@ -235,7 +239,7 @@ orderedScale bool?     choice only: whether the options are a scale (shaded by p
 
 - **Max 99 tracks per user.** Creating the 100th returns `403` with `{message: "Maximum of 99 tracks reached"}`.
 - **Track `type` is immutable.** `PUT /api/tracks/{id}` silently ignores any `type` field. If a user wants a different type, they must delete and recreate.
-- **Deleting a track cascades**: all its ticks, notes and public links are deleted server-side. **Archiving revokes its public links**, from any client; restoring brings none back.
+- **Deleting a track cascades**: all its ticks, notes, public links and goals are deleted server-side. Archiving leaves its goal as it is. **Archiving revokes its public links**, from any client; restoring brings none back.
 - **Archived tracks** (`archivedAt` set) are hidden from `GET /api/tracks` unless asked for, keep their ticks, and can't change: ticks, notes, rename, private, sort order and re-archiving are quietly ignored, or refused with `423` when you send `Prefer: handling=strict` (see §1, Read-only tracks). Only restore and delete work. They still count towards the 99-track limit, so creating a track can fail with fewer than 99 visible.
 
 ### Tick
@@ -535,14 +539,93 @@ Every track gets an entry, also with no ticks, in track list order. Private trac
 - `current`, `longestStreak`, `longestBreak` — runs `{isStreak, length, from, to}`, or `null` with no ticks; the first of equally long runs wins.
 - `upToYesterday` — `true` when the current run is a streak ending yesterday because today isn't ticked yet. **An open today never ends a streak**: if today is unticked but yesterday is ticked, counting stops at yesterday; otherwise an open today joins the break.
 - `maxValue` / `minValue` — over every day from `firstTick` to the end day, an unticked day counting as 0 (so `minValue` is 0 whenever a day was missed).
+- `goals` (`features.goals`) — how each of the track's goals stands, `[]` without one: see §3 Goals. Goals ignore `from`; `to`, `today` and the archive day set their end day as for the rest of the entry.
 
 ### Preferences
 
 #### `GET /api/preferences`
-Response: `{"defaultView": "journal" | "readonly" | "analytics"}`. Default `"journal"` if never set. The mobile app is free to ignore this if it has its own navigation, but respecting it matches cross-device expectations.
+The web app's toolbar choices (`journalLayoutDesktop`/`Mobile`, `showPrivateDesktop`/`Mobile`, `editableDaysDesktop`/`Mobile`): only the web reads those. With `features.goals`, also **`firstDayOfWeek`**, 0 (Sunday) to 6 (Saturday): the user's first day of the week as Nextcloud has it (Personal settings, else the locale's first day). It isn't Tickbuddy's and is read-only; goals' weeks start on it, and every client may read it, for an editor's "weeks start Monday" before any goal exists.
 
 #### `PUT /api/preferences`
-Form param: `defaultView` (one of the three enum values). Unknown values fall back to `"journal"`.
+Changes only the toolbar fields sent. `firstDayOfWeek` is ignored if sent: it can only be changed in Nextcloud.
+
+### Goals
+
+Requires `features.goals`; older servers 404 the routes. A track may have a **goal**, one sentence measured over a period ("At least 3 times per week", "At most 15 per week", "At least 100 km in total per month"). Logging doesn't change: a goal only reads the log, once per period. **Progress, states and goal streaks are worked out on the server** (`goals` in `GET /api/stats`), the one implementation every client reads: never work them out yourself.
+
+A goal keeps its id for life; each change is a **version** with its own dates. One goal per track for now (the tables allow more later).
+
+```json
+{
+  "id": 12, "trackId": 7,
+  "versions": [{
+    "id": 30, "goalId": 12, "comparison": "atMost", "value": 72, "value2": null,
+    "aggregate": "average", "period": {"unit": "week", "count": 1}, "options": null,
+    "since": "2026-10-05", "until": "2026-12-02"
+  }, {
+    "id": 41, "goalId": 12, "comparison": "between", "value": 70, "value2": 72,
+    "aggregate": "average", "period": {"unit": "week", "count": 1}, "options": null,
+    "since": "2026-12-02", "until": null
+  }]
+}
+```
+
+- `comparison`: `atLeast`, `atMost`, `exactly`, `between` (both ends included). `value` is days (Yes/No, Choice), a Counter value or a Number's decimal; for `between` the lower end, `value2` the upper.
+- `aggregate`: Number only, `sum` ("in total") or `average` ("on average", over the days with an entry); a goal per day is always `average`. `null` on other types.
+- `period`: `unit` `day`, `week` or `month`, `count` 1 to 99 (a day's is 1). Periods follow the calendar, N weeks or months counting in blocks from the week or month holding the version's `since`. **Weeks start on `firstDayOfWeek`** (preferences), read on every call: a change in Nextcloud moves past weekly results too.
+- `options`: Choice only, the chosen options' places, ascending; a day counts when it holds one of them.
+- `since`: the version's first day, as sent; days before it inside its first period count. `until`: the first day it no longer applies (not counted); `null` while current. Each day belongs to at most one version; a whole period without a version is a gap.
+- Every track carries **`goal`**: its current version, or `null` (no goal, or the goal ended).
+
+#### `GET /api/goals?trackId=n`
+Every goal with every version (oldest first); `trackId` missing or 0 is every track's, an archived track's included. `404 trackNotFound`.
+
+#### `POST /api/goals`
+Params `trackId`, `comparison`, `value`, `value2` (between only), `aggregate` (Number only), `period` (`period[unit]`, `period[count]` form-encoded, or a JSON object), `options` (Choice only, `options[]`), `since` (optional, `YYYY-MM-DD`, not after today in the user's Nextcloud time zone; today if missing). `201` with the goal. Honours `Idempotency-Key`. Checks in order: track `404`; fields `400 invalidValue` (the message names the field, e.g. `Yes/No and Choice goals take a whole number of days, 0 to 14 per 2 weeks`, `At least starts at 1` (all but Number), `The first value must be below the second`); dates `400`; `409 goalExists` (`This track already has a goal`, also after it ended: add a version instead); archived `423 archived`, **for every client**.
+
+#### `POST /api/goals/{id}/versions`
+The goal changes from `since` on (default today); a running current version ends that day. Same fields; `201` with the goal; honours `Idempotency-Key`. `404 goalNotFound`; `409 goalDatesOverlap` when `since` isn't after the current version's `since` (`A new goal must start after 2026-11-30`) or, with no current version, is before the last `until` (`A new goal can't start before 2026-12-02`).
+
+#### `PUT /api/goals/{id}/versions/{versionId}`
+Either **every** field, to fix the version in place (its dates stay, its periods are evaluated again), or **`until` alone**, to end the current version (`409 goalDatesOverlap`: `Only the current goal can be ended`, `A goal must end after it starts`). Both: `400 Send goal fields or until, not both`. `200` with the goal.
+
+#### `DELETE /api/goals/{id}/versions/{versionId}`
+`204`, also when already gone. Its days become a gap; deleting the only version deletes the goal. `404 goalNotFound` for a goal that isn't yours.
+
+#### `DELETE /api/goals/{id}`
+`204`, also when already gone. Deletes every version, and so the results. Ticks and notes aren't affected.
+
+Every goal write on an archived track is `423 archived`, with or without `Prefer`, except the two `DELETE`s, which work as on an active track.
+
+#### Goals in `GET /api/stats`
+Each entry gains `goals`, one per goal:
+
+```json
+{
+  "goalId": 12, "versionId": 41,
+  "period": {"from": "2026-11-30", "to": "2026-12-06"},
+  "progress": 1, "state": "neededToday", "remaining": 2, "daysLeft": 2,
+  "current": {"isStreak": true, "length": 3, "from": "2026-11-09", "to": "2026-11-29"},
+  "longestStreak": {"isStreak": true, "length": 6, "from": "2026-09-14", "to": "2026-10-25"},
+  "periodsMet": 9, "periodsEvaluated": 11,
+  "versions": [{"id": 30, "periodsMet": 3, "periodsEvaluated": 4}, {"id": 41, "periodsMet": 6, "periodsEvaluated": 7}]
+}
+```
+
+- The **open period** is the one holding the end day (`today`, or `to`, or the archive day). `versionId` is its version; with none (the goal ended) `versionId`, `period`, `progress`, `state`, `remaining`, `daysLeft` and `current` are `null`.
+- `progress`: the measure so far: days counted, a Counter sum, a Number's sum or average (a decimal, the average rounded to the track's decimal places); `null` with `noEntries`.
+- `state`:
+  - `onTrack` — `remaining` more to reach the lower end, or `remaining` left below the upper end;
+  - `neededToday` — counts: what's still needed equals the days left, today included and not yet counted; sums: the period's last day and not yet met;
+  - `met` — an `atLeast` goal reached (other comparisons settle only when the period ends);
+  - `cantBeMet` — counts only: more is needed than days are left (a sum never is);
+  - `atLimit`, `overLimit` — at or above the upper end (`atMost`, `exactly`, `between`);
+  - `noEntries`, `inProgress` — a Number average without, or with, entries so far.
+- `remaining`: as above, `null` for `met`, `atLimit`, `overLimit`, `noEntries`, `inProgress`. `daysLeft`: the period's days from the end day on, the end day included unless it already counts.
+- `current`: the current **goal streak** (`isStreak: true`) or **goal break**, `length` in **periods** (multiply by `period.count` to show weeks or months), `null` before the first result. A finished period is met or missed; a Number average without entries has no result and is skipped. The open period never ends a goal streak, and joins it once `met`. A goal streak carries on across versions with the same unit and count, and starts afresh when the period changes or a whole day, week or month (the period's unit, whatever its count) had no goal: a 3-month goal ended on 3 Dec and set again on 18 Feb starts afresh (January had none), set again on 10 Dec it carries on.
+- `longestStreak`, `periodsMet`, `periodsEvaluated`: over every version with the current version's unit and count; finished periods only for the counts.
+- `versions`: each version's own counts, in the goal's order.
+- **Progress can exceed 32 bits** (99 months of 2,147,483,647 a day): read `progress` and `remaining` into 64-bit integers or doubles.
 
 ### Public links
 
@@ -634,6 +717,16 @@ When the user has notes, the file also has a `notes` list (files without notes h
 ```
 
 The JSON import fails the whole file, changing nothing, on a tick or note whose track can't be found, whose date isn't a real date, that repeats a track and day, or whose value or text its track can't take (note text: the checks in §3 Notes; a JSON `true`/`false` is not text). Empty notes are skipped. The import result gains `"notes": n` (always `0` for a Tickmate import).
+
+When the user has goals (`features.goals`), the file also has a `goals` list after `notes` (files without goals have no such key), one entry per goal of an exported track, matched like ticks (`trackIndex` when the name repeats), its versions oldest first with only the fields that are set and values as the API answers them:
+
+```json
+"goals": [{"track": "Weight", "versions": [
+  {"comparison": "between", "value": 70, "value2": 72, "aggregate": "average",
+   "period": {"unit": "week", "count": 1}, "since": "2026-12-02"}]}]
+```
+
+The import checks every goal as `POST /api/goals` checks one, and its versions' dates (oldest first, each ended on or before the next one's `since`, none after today), and fails the whole file on any of them (`Goals of "Weight" overlap on 2026-11-30`). Replace deletes every goal first; Merge adds the file's goals to the new tracks. The result gains `"goals": n` only when the file has a `goals` key. Servers without `features.goals` ignore the key and import the rest.
 
 #### `POST /api/import/json`  (multipart)
 Import a previously exported JSON file.

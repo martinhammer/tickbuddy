@@ -11,6 +11,7 @@ use OCA\Tickbuddy\Controller\TickController;
 use OCA\Tickbuddy\Controller\TrackController;
 use OCA\Tickbuddy\Db\IdempotencyKey;
 use OCA\Tickbuddy\Db\IdempotencyKeyMapper;
+use OCA\Tickbuddy\Service\GoalService;
 use OCA\Tickbuddy\Service\IdempotencyService;
 use OCA\Tickbuddy\Service\ImportException;
 use OCA\Tickbuddy\Service\ImportService;
@@ -133,7 +134,7 @@ final class ErrorReasonTest extends TestCase {
 		$service->method('update')->willThrowException($e);
 		$service->method('reorder')->willThrowException($e);
 		$service->method('delete')->willThrowException($e);
-		return new TrackController('tickbuddy', $this->request, $service, $this->createMock(PublicLinkService::class), $this->idempotency(), 'testuser', $this->createMock(LoggerInterface::class));
+		return new TrackController('tickbuddy', $this->request, $service, $this->createMock(PublicLinkService::class), $this->idempotency(), 'testuser', $this->createMock(LoggerInterface::class), $this->createMock(GoalService::class));
 	}
 
 	public function testCreateErrors(): void {

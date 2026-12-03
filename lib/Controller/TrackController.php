@@ -9,6 +9,7 @@ use OCA\Tickbuddy\Db\TrackOption;
 use OCA\Tickbuddy\ResponseDefinitions;
 use OCA\Tickbuddy\Service\ErrorReason;
 use OCA\Tickbuddy\Service\Flags;
+use OCA\Tickbuddy\Service\GoalService;
 use OCA\Tickbuddy\Service\IdempotencyService;
 use OCA\Tickbuddy\Service\InvalidArchiveDateException;
 use OCA\Tickbuddy\Service\InvalidTrackNameException;
@@ -34,6 +35,7 @@ use Psr\Log\LoggerInterface;
 /**
  * @psalm-import-type TickbuddyError from ResponseDefinitions
  * @psalm-import-type TickbuddyTrack from ResponseDefinitions
+ * @psalm-import-type TickbuddyGoalVersion from ResponseDefinitions
  *
  * @psalm-suppress UnusedClass
  */
@@ -46,6 +48,7 @@ class TrackController extends OCSController {
 		private IdempotencyService $idempotency,
 		private string $userId,
 		private LoggerInterface $logger,
+		private GoalService $goals,
 	) {
 		parent::__construct($appName, $request);
 	}
@@ -59,9 +62,10 @@ class TrackController extends OCSController {
 	 *
 	 * @param int $publicLinkCount The track's live public links
 	 * @param TrackOption[] $options A Choice's options, in place order
+	 * @param ?TickbuddyGoalVersion $goal The track's current goal version
 	 * @return TickbuddyTrack
 	 */
-	private function serializeTrack(Track $track, int $publicLinkCount, array $options = []): array {
+	private function serializeTrack(Track $track, int $publicLinkCount, array $options = [], ?array $goal = null): array {
 		$isNumber = $track->getType() === 'number';
 		$isChoice = $track->getType() === 'choice';
 		return [
@@ -79,6 +83,7 @@ class TrackController extends OCSController {
 				? array_values(array_map(fn (TrackOption $o) => ['value' => $o->getPlace(), 'label' => $o->getLabel()], $options))
 				: null,
 			'orderedScale' => $isChoice ? $track->getOrderedScale() === 1 : null,
+			'goal' => $goal,
 		];
 	}
 
@@ -88,7 +93,7 @@ class TrackController extends OCSController {
 	 * @return TickbuddyTrack
 	 */
 	private function serializeOne(Track $track): array {
-		return $this->serializeTrack($track, $this->publicLinks->countForTrack($track->getId()), $this->trackService->options($track));
+		return $this->serializeTrack($track, $this->publicLinks->countForTrack($track->getId()), $this->trackService->options($track), $this->goals->currentFor([$track], $this->userId)[$track->getId()] ?? null);
 	}
 
 	/**
@@ -96,10 +101,11 @@ class TrackController extends OCSController {
 	 * @return list<TickbuddyTrack>
 	 */
 	private function serializeTracks(array $tracks): array {
-		// One query for every track's count, one for every track's options
+		// One query for every track's count, one for every track's options, three for the goals
 		$counts = $this->publicLinks->countsByTrack($this->userId);
 		$options = $this->trackService->optionsFor($tracks, $this->userId);
-		return array_values(array_map(fn (Track $t) => $this->serializeTrack($t, $counts[$t->getId()] ?? 0, $options[$t->getId()] ?? []), $tracks));
+		$goals = $this->goals->currentFor($tracks, $this->userId);
+		return array_values(array_map(fn (Track $t) => $this->serializeTrack($t, $counts[$t->getId()] ?? 0, $options[$t->getId()] ?? [], $goals[$t->getId()] ?? null), $tracks));
 	}
 
 	/**
@@ -319,7 +325,7 @@ class TrackController extends OCSController {
 	}
 
 	/**
-	 * Delete a track and its ticks, notes, options and public links
+	 * Delete a track and its ticks, notes, options, public links and goals
 	 *
 	 * @param int $id Track ID
 	 * @return DataResponse<Http::STATUS_NO_CONTENT, null, array{}>|DataResponse<Http::STATUS_NOT_FOUND, TickbuddyError, array{}>

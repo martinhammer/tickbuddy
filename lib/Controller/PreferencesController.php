@@ -10,6 +10,7 @@ use OCA\Tickbuddy\Service\EditableDays;
 use OCA\Tickbuddy\Service\ErrorReason;
 use OCA\Tickbuddy\Service\Flags;
 use OCA\Tickbuddy\Service\InvalidValueException;
+use OCA\Tickbuddy\Service\WeekStart;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\ApiRoute;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
@@ -20,7 +21,9 @@ use OCP\IRequest;
 
 /**
  * The web's toolbar choices, one value per device class (desktop, mobile).
- * Only the web reads these; other clients keep their own.
+ * Only the web reads these; other clients keep their own. Beside them,
+ * read-only, `firstDayOfWeek`: the user's Nextcloud setting, not Tickbuddy's,
+ * which every client may read (goals' weeks start on it).
  *
  * @psalm-import-type TickbuddyError from ResponseDefinitions
  * @psalm-import-type TickbuddyPreferences from ResponseDefinitions
@@ -53,6 +56,7 @@ class PreferencesController extends OCSController {
 		string $appName,
 		IRequest $request,
 		private IUserConfig $config,
+		private WeekStart $weekStart,
 		private string $userId,
 	) {
 		parent::__construct($appName, $request);
@@ -60,6 +64,11 @@ class PreferencesController extends OCSController {
 
 	/**
 	 * Get the current user's preferences
+	 *
+	 * The six toolbar choices are the web's own. `firstDayOfWeek` (0 Sunday to
+	 * 6 Saturday) is the user's first day of the week as Nextcloud has it
+	 * (Personal settings, else the locale's), read-only, the day goals' weeks
+	 * start on; see the `goals` capability.
 	 *
 	 * @return DataResponse<Http::STATUS_OK, TickbuddyPreferences, array{}>
 	 *
@@ -75,7 +84,8 @@ class PreferencesController extends OCSController {
 	 * Update the current user's preferences
 	 *
 	 * Only the fields sent change. Every value is checked before anything is
-	 * saved, so one unknown value saves nothing.
+	 * saved, so one unknown value saves nothing. `firstDayOfWeek` can't be
+	 * changed here (it is Nextcloud's) and is ignored if sent.
 	 *
 	 * @param ?string $journalLayoutDesktop Journal layout on desktop: "daysDown" or "tracksDown"
 	 * @param ?string $journalLayoutMobile Journal layout on mobile: "daysDown" or "tracksDown"
@@ -158,6 +168,7 @@ class PreferencesController extends OCSController {
 			'showPrivateMobile' => $bool('showPrivateMobile'),
 			'editableDaysDesktop' => $string('editableDaysDesktop'),
 			'editableDaysMobile' => $string('editableDaysMobile'),
+			'firstDayOfWeek' => $this->weekStart->forUser($this->userId),
 		];
 	}
 }

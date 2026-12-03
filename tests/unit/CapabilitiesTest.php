@@ -58,6 +58,7 @@ final class CapabilitiesTest extends TestCase {
 		$this->assertTrue($features['notesBounds']);
 		$this->assertTrue($features['publicLinks']);
 		$this->assertTrue($features['numberTracks']);
+		$this->assertTrue($features['goals']);
 		$this->assertTrue($features['choiceTracks']);
 		// Known gap, not yet implemented server-side.
 		$this->assertFalse($features['syncDelta']);

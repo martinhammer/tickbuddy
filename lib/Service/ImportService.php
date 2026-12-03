@@ -41,6 +41,7 @@ class ImportService {
 		private ITimeFactory $timeFactory,
 		private LoggerInterface $logger,
 		private TrackOptionMapper $optionMapper,
+		private GoalService $goalService,
 	) {
 	}
 
@@ -91,7 +92,7 @@ class ImportService {
 	 * @param string $filePath Path to the uploaded JSON file
 	 * @param string $mode 'replace' or 'merge'
 	 * @param string $userId Current user ID
-	 * @return array{tracks: int, ticks: int, notes: int} Count of imported items
+	 * @return array{tracks: int, ticks: int, notes: int, goals?: int} Count of imported items; `goals` only for a file with goals
 	 * @throws ImportException
 	 */
 	public function importJson(string $filePath, string $mode, string $userId): array {
@@ -124,6 +125,8 @@ class ImportService {
 		$jsonTracks = array_values($data['tracks']);
 		$jsonTicks = self::optionalList($data, 'ticks');
 		$jsonNotes = self::optionalList($data, 'notes');
+		$hasGoals = array_key_exists('goals', $data);
+		$jsonGoals = self::optionalList($data, 'goals');
 
 		if (empty($jsonTracks)) {
 			throw new ImportException('No tracks found in the backup file');
@@ -163,19 +166,28 @@ class ImportService {
 		// file with one that can't be matched or read changes nothing
 		$resolvedTicks = $this->resolveJsonTicks($jsonTicks, $positionsByName, $trackEntries);
 		$resolvedNotes = $this->resolveJsonNotes($jsonNotes, $positionsByName, $trackEntries);
+		$resolvedGoals = $this->resolveJsonGoals($jsonGoals, $positionsByName, $trackEntries, $this->goalService->today($userId));
 
 		$this->db->beginTransaction();
 		try {
 			$trackIds = $this->importJsonTracks($trackEntries, $mode, $userId);
 			$tickCount = $this->importJsonTicks($resolvedTicks, $trackIds, $userId);
 			$noteCount = $this->importJsonNotes($resolvedNotes, $trackIds, $userId);
+			foreach ($resolvedGoals as $goal) {
+				$this->goalService->insertImported($userId, $trackIds[$goal['position']], $goal['versions']);
+			}
 			$this->db->commit();
 		} catch (\Throwable $e) {
 			$this->db->rollBack();
 			throw $this->failed($e);
 		}
 
-		return ['tracks' => count($trackIds), 'ticks' => $tickCount, 'notes' => $noteCount];
+		$result = ['tracks' => count($trackIds), 'ticks' => $tickCount, 'notes' => $noteCount];
+		// Only for a file with goals, so the answer to older files keeps its shape
+		if ($hasGoals) {
+			$result['goals'] = count($resolvedGoals);
+		}
+		return $result;
 	}
 
 	/**
@@ -453,6 +465,84 @@ class ImportService {
 	}
 
 	/**
+	 * Check each JSON goal against its track, as the API checks a goal, and
+	 * its versions' dates against each other: oldest first, each ended
+	 * (`until`) on or before the next one's `since`, none after today. One
+	 * goal per track, as the API allows for now.
+	 *
+	 * @param list<mixed> $jsonGoals
+	 * @param array<string, list<int>> $positionsByName
+	 * @param list<array{name: string, type: string, decimalPlaces: ?int, allowNegative: ?bool, options: list<string>, ...}> $trackEntries
+	 * @return list<array{position: int, versions: list<array{fields: GoalFields, since: string, until: ?string}>}>
+	 * @throws ImportException
+	 */
+	private function resolveJsonGoals(array $jsonGoals, array $positionsByName, array $trackEntries, string $today): array {
+		$resolved = [];
+		/** @var array<int, true> $seen */
+		$seen = [];
+		foreach ($jsonGoals as $g) {
+			if (!self::isObject($g)) {
+				throw new ImportException('Invalid backup: a goal is not an object');
+			}
+			if (array_key_exists('trackIndex', $g)) {
+				$position = $g['trackIndex'];
+				if (!is_int($position) || $position < 0 || $position >= count($trackEntries)) {
+					throw new ImportException('A goal has an invalid track index "' . self::shown($position) . '"');
+				}
+			} else {
+				$trackName = $this->cleanJsonTrackName($g['track'] ?? '');
+				$positions = $positionsByName[$trackName] ?? [];
+				if (count($positions) !== 1) {
+					throw new ImportException(count($positions) === 0
+						? "A goal is for a track \"{$trackName}\" that isn't in the backup"
+						: "The backup has more than one track named \"{$trackName}\", so its goal can't be matched. Rename one of them in the file and import again.");
+				}
+				$position = $positions[0];
+			}
+			$track = $trackEntries[$position];
+			$name = $track['name'];
+			if (isset($seen[$position])) {
+				throw new ImportException("Track \"{$name}\" has more than one goal");
+			}
+			$seen[$position] = true;
+
+			$jsonVersions = $g['versions'] ?? null;
+			if (!is_array($jsonVersions) || !array_is_list($jsonVersions) || $jsonVersions === []) {
+				throw new ImportException("Goal of \"{$name}\" has no versions");
+			}
+			$versions = [];
+			$previous = null;
+			/** @var mixed $v */
+			foreach ($jsonVersions as $v) {
+				if (!self::isObject($v)) {
+					throw new ImportException("Goal of \"{$name}\": a version is not an object");
+				}
+				try {
+					// Values as stored (3 decimals, negatives whatever the track allows), as ticks
+					$fields = GoalFields::parse($v, $track['type'], 3, true, count($track['options']));
+				} catch (InvalidValueException $e) {
+					throw new ImportException("Goal of \"{$name}\": " . $e->getMessage());
+				}
+				$since = $v['since'] ?? null;
+				$until = $v['until'] ?? null;
+				if (!is_string($since) || !TrackService::isValidDate($since) || $since > $today) {
+					throw new ImportException("Goal of \"{$name}\" has an invalid start date \"" . self::shown($since) . '"');
+				}
+				if ($until !== null && (!is_string($until) || !TrackService::isValidDate($until) || $until > $today || $until <= $since)) {
+					throw new ImportException("Goal of \"{$name}\" has an invalid end date \"" . self::shown($until) . '"');
+				}
+				if ($previous !== null && ($previous['until'] === null || $previous['until'] > $since)) {
+					throw new ImportException("Goals of \"{$name}\" overlap on {$since}");
+				}
+				$previous = ['fields' => $fields, 'since' => $since, 'until' => $until];
+				$versions[] = $previous;
+			}
+			$resolved[] = ['position' => $position, 'versions' => $versions];
+		}
+		return $resolved;
+	}
+
+	/**
 	 * The position in the file's tracks list of the track a JSON tick or note
 	 * belongs to: its `trackIndex` when present, else the one track with its
 	 * `track` name.
@@ -504,6 +594,7 @@ class ImportService {
 
 		if ($mode === self::MODE_REPLACE) {
 			$this->publicLinkMapper->deleteAllByUser($userId);
+			$this->goalService->deleteAllForUser($userId);
 			$this->optionMapper->deleteAllByUser($userId);
 			$this->noteMapper->deleteAllByUser($userId);
 			$this->tickMapper->deleteAllByUser($userId);
@@ -804,6 +895,7 @@ class ImportService {
 
 		if ($mode === self::MODE_REPLACE) {
 			$this->publicLinkMapper->deleteAllByUser($userId);
+			$this->goalService->deleteAllForUser($userId);
 			$this->optionMapper->deleteAllByUser($userId);
 			$this->noteMapper->deleteAllByUser($userId);
 			$this->tickMapper->deleteAllByUser($userId);

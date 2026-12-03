@@ -13,6 +13,7 @@ use OCA\Tickbuddy\Db\IdempotencyKey;
 use OCA\Tickbuddy\Db\IdempotencyKeyMapper;
 use OCA\Tickbuddy\Db\Track;
 use OCA\Tickbuddy\Service\ExportService;
+use OCA\Tickbuddy\Service\GoalService;
 use OCA\Tickbuddy\Service\IdempotencyService;
 use OCA\Tickbuddy\Service\NoteService;
 use OCA\Tickbuddy\Service\PublicLinkService;
@@ -74,7 +75,7 @@ final class FlagParametersTest extends TestCase {
 	// --- tracks ---
 
 	private function tracks(TrackService $service): TrackController {
-		return new TrackController('tickbuddy', $this->request, $service, $this->createMock(PublicLinkService::class), $this->idempotency(), 'testuser', $this->createMock(LoggerInterface::class));
+		return new TrackController('tickbuddy', $this->request, $service, $this->createMock(PublicLinkService::class), $this->idempotency(), 'testuser', $this->createMock(LoggerInterface::class), $this->createMock(GoalService::class));
 	}
 
 	/**
