@@ -28,6 +28,33 @@ export function trackSubname(track: Track, linkCount = 0): string {
 		.join(' · ')
 }
 
+/** The Tracks list's line under a name, around the goal, which the row draws with its icon */
+export interface TrackSubnameParts {
+	/** "Yes/No · Private" */
+	before: string
+	/** The goal's sentence, or null without one */
+	goal: string | null
+	/** "1 public link" */
+	after: string
+}
+
+/**
+ * The line under a name on the Tracks list, in parts: "Yes/No · Private · ◎
+ * At least 3 times per week · 1 public link", the goal between Private and
+ * the link count. The archived list passes no goal and no count.
+ *
+ * @param track the track
+ * @param linkCount its live links
+ * @param goal its goal's sentence, or null
+ */
+export function trackSubnameParts(track: Track, linkCount = 0, goal: string | null = null): TrackSubnameParts {
+	return {
+		before: [typeName(track.type), track.private ? 'Private' : ''].filter(part => part !== '').join(' · '),
+		goal,
+		after: linkCountText(linkCount),
+	}
+}
+
 /**
  * "Tick only · +1 day".
  *

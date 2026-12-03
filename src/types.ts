@@ -4,6 +4,75 @@ export interface TrackOption {
 	label: string
 }
 
+/** A streak (ticked days in a row) or a break (unticked days in a row). */
+export interface Run {
+	isStreak: boolean
+	length: number
+	from: string // YYYY-MM-DD, first day of the run
+	to: string // YYYY-MM-DD, last day of the run
+}
+
+export type GoalComparison = 'atLeast' | 'atMost' | 'exactly' | 'between'
+export type GoalAggregate = 'sum' | 'average'
+export type PeriodUnit = 'day' | 'week' | 'month'
+
+/** A goal's period: a day, or 1 to 99 weeks or months. */
+export interface GoalPeriod {
+	unit: PeriodUnit
+	count: number
+}
+
+/** What a goal asks: the fields of a version, as the form edits and the API takes them. */
+export interface GoalFields {
+	comparison: GoalComparison
+	/** Days, a Counter value or a Number's decimal; for between, the lower end. */
+	value: number
+	/** Between's upper end. */
+	value2: number | null
+	/** Number only. */
+	aggregate: GoalAggregate | null
+	period: GoalPeriod
+	/** Choice only: the chosen places, ascending. */
+	options: number[] | null
+}
+
+/** One version of a goal (`GET /api/goals`). */
+export interface GoalVersion extends GoalFields {
+	id: number
+	goalId: number
+	/** The first day, YYYY-MM-DD. */
+	since: string
+	/** The first day it no longer applies; null while current. */
+	until: string | null
+}
+
+/** A goal: it keeps its id while its versions change. Versions oldest first. */
+export interface Goal {
+	id: number
+	trackId: number
+	versions: GoalVersion[]
+}
+
+export type GoalState = 'onTrack' | 'neededToday' | 'met' | 'cantBeMet' | 'atLimit' | 'overLimit' | 'noEntries' | 'inProgress'
+
+/** How a goal stands, from `goals` in `GET /api/stats`; worked out on the server. */
+export interface GoalStats {
+	goalId: number
+	/** The open period's version; null when the goal ended (as are the next six). */
+	versionId: number | null
+	period: { from: string, to: string } | null
+	progress: number | null
+	state: GoalState | null
+	remaining: number | null
+	daysLeft: number | null
+	/** The goal streak or break, in periods. */
+	current: Run | null
+	longestStreak: Run | null
+	periodsMet: number
+	periodsEvaluated: number
+	versions: { id: number, periodsMet: number, periodsEvaluated: number }[]
+}
+
 /**
  * A track. `type` is "boolean", "counter", "number" or "choice"; any other is
  * shown read-only. Each type's settings are null on every other type.
@@ -28,6 +97,8 @@ export interface Track {
 	options: TrackOption[] | null
 	/** Choice: whether the options are a scale, shaded by place. */
 	orderedScale: boolean | null
+	/** The current goal version, null without one or after End goal. */
+	goal: GoalVersion | null
 }
 
 export interface Tick {
@@ -35,14 +106,6 @@ export interface Tick {
 	trackId: number
 	date: string
 	value: number
-}
-
-/** A streak (ticked days in a row) or a break (unticked days in a row). */
-export interface Run {
-	isStreak: boolean
-	length: number
-	from: string // YYYY-MM-DD, first day of the run
-	to: string // YYYY-MM-DD, last day of the run
 }
 
 /**
@@ -74,6 +137,8 @@ export interface TrackStats {
 	minValue: number | null
 	/** Only when asked for with includeRuns. */
 	runs?: Run[]
+	/** One entry per goal of the track, [] without one. */
+	goals: GoalStats[]
 }
 
 /** A note on a track's day (`GET /api/notes`); track and date are its key. */
@@ -97,6 +162,8 @@ export interface Preferences {
 	showPrivateMobile: boolean
 	editableDaysDesktop: EditableDays
 	editableDaysMobile: EditableDays
+	/** Nextcloud's first day of the week (0 Sunday to 6 Saturday), read-only. */
+	firstDayOfWeek?: number
 }
 
 /** What a public link does: tick its track, or read it. */

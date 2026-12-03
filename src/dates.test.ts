@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { addDays, dayHeading, isoWeek, parseDateStr, squaresEnd, toDateStr } from './dates.ts'
+import { addDays, dayHeading, fmtWeekLabel, isoWeek, parseDateStr, squaresEnd, toDateStr } from './dates.ts'
 
 describe('addDays', () => {
 	it('crosses month and year ends', () => {
@@ -130,4 +130,11 @@ describe('isoWeek', () => {
 			}
 		})
 	}
+})
+
+describe('fmtWeekLabel', () => {
+	it('labels a week by its first date, with the year outside this one', () => {
+		expect(fmtWeekLabel('2026-11-30', '2026-12-03', 'en-GB')).toBe('30 Nov')
+		expect(fmtWeekLabel('2025-12-29', '2026-12-03', 'en-GB')).toBe('29 Dec 2025')
+	})
 })

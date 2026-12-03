@@ -27,12 +27,14 @@ import {
 	MDI_PENCIL_OUTLINE,
 	MDI_PLUS,
 	MDI_RESTORE,
+	MDI_TARGET,
 	MDI_TRAY_ARROW_DOWN,
 	MDI_TRAY_ARROW_UP,
 } from '../icons.ts'
 import { ocsErrorMessage } from '../ocsError.ts'
 import { errorReason, httpStatus } from '../strictHandling.ts'
-import { trackSubname } from '../publicLinks.ts'
+import { goalSentence } from '../goals.ts'
+import { trackSubname, trackSubnameParts } from '../publicLinks.ts'
 import type { TrackMenuItem } from '../trackMenu.ts'
 import type { Track, TrackOption } from '../types.ts'
 import { useToday } from '../useToday.ts'
@@ -43,6 +45,15 @@ import NewTrackDialog from './NewTrackDialog.vue'
 import TrackConfirmDialogs from './TrackConfirmDialogs.vue'
 import TrackSidebar from './TrackSidebar.vue'
 import type { TrackSetting } from './TrackSidebar.vue'
+
+/**
+ * The line under an active track's name, around its goal's sentence.
+ *
+ * @param {Track} track the track
+ */
+function subnameParts(track: Track) {
+	return trackSubnameParts(track, track.publicLinkCount, track.goal ? goalSentence(track.goal, track) : null)
+}
 
 // Setting up tracks: the list, details and public links in the sidebar, New
 // track, archive, delete, reorder, and Import and Export. The only screen that asks for
@@ -404,7 +415,17 @@ onMounted(() => {
 							</span>
 						</template>
 						<template #subname>
-							{{ trackSubname(track, track.publicLinkCount) }}
+							<!-- Spans with their own spaces: whitespace between elements is dropped -->
+							<span>{{ subnameParts(track).before }}</span>
+							<template v-if="subnameParts(track).goal">
+								<span>{{ ' · ' }}</span>
+								<NcIconSvgWrapper :path="MDI_TARGET"
+									:size="12"
+									inline
+									:class="$style.goalIcon" />
+								<span>{{ ' ' + subnameParts(track).goal }}</span>
+							</template>
+							<span v-if="subnameParts(track).after">{{ ' · ' + subnameParts(track).after }}</span>
 						</template>
 						<template #actions>
 							<NcActionButton v-for="item in menuItems(track)"
@@ -498,6 +519,7 @@ onMounted(() => {
 		@close="emit('close-track')"
 		@rename-started="renamingTrackId = null"
 		@links-changed="reload"
+		@goals-changed="reload"
 		@archive="trackPendingArchive = selectedTrack"
 		@delete="trackPendingDelete = selectedTrack"
 		@rename="(name) => selectedTrack && saveName(selectedTrack, name)"
@@ -641,5 +663,14 @@ onMounted(() => {
 	.header {
 		padding-inline-start: 40px;
 	}
+}
+
+/* Centred on the capitals: their centre is about 0.35em above the baseline,
+   so the icon's bottom goes half its size below that (measured within 0.25px
+   in Chromium; text-bottom, the library's, is 3px low, middle 1px). Doubled
+   class plus the library's own pair, to outrank NcIconSvgWrapper's inline rule
+   (.icon-vue.icon-vue--inline with its scope attribute, 0,3,0) */
+.goalIcon.goalIcon:global(.icon-vue.icon-vue--inline) {
+	vertical-align: calc(0.35em - 6px);
 }
 </style>

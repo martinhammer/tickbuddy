@@ -339,6 +339,7 @@ onMounted(() => {
 				:value="row.value"
 				:squares="row.squares"
 				:stats="row.stats"
+				:today="today"
 				:note="row.note"
 				:locked="locked"
 				:save-value="valueSaver(row.track)"

@@ -171,3 +171,28 @@ export function isoWeek(ds: string): string {
 	const dayOfYear = (thursday.getTime() - Date.UTC(year, 0, 1)) / 86400000
 	return `${year}-W${String(Math.floor(dayOfYear / 7) + 1).padStart(2, '0')}`
 }
+
+/**
+ * The first day of the week holding a day.
+ *
+ * @param date YYYY-MM-DD
+ * @param firstDay 0 (Sunday) to 6 (Saturday), `getFirstDay()`
+ */
+export function weekStartOf(date: string, firstDay: number): string {
+	const weekday = parseDateStr(date).getDay()
+	return addDays(date, -((weekday - firstDay + 7) % 7))
+}
+
+/**
+ * A week by its first day, for the Weeks chart: "30 Nov", with the year
+ * outside the current one ("29 Dec 2025").
+ *
+ * @param start the week's first day, YYYY-MM-DD
+ * @param today the local date
+ * @param locale a BCP 47 tag
+ */
+export function fmtWeekLabel(start: string, today: string, locale: string = userLocale): string {
+	const options: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' }
+	if (start.slice(0, 4) !== today.slice(0, 4)) options.year = 'numeric'
+	return new Intl.DateTimeFormat(locale, options).format(parseDateStr(start))
+}

@@ -6,7 +6,9 @@ import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import { fetchStats, fetchTicks, fetchTracks } from '../api.ts'
 import { addDays, fmtDate, parseDateStr, todayStr, userLocale } from '../dates.ts'
+import { widgetGoalTitle, widgetTooltipLine } from '../goals.ts'
 import { fillFor, getPrimaryColor, trackLevel, trackValueText } from '../heatmap.ts'
+import { MDI_TARGET } from '../icons.ts'
 import type { Tick, Track, TrackStats } from '../types.ts'
 
 // Material Design Icons "refresh", copied in to avoid a dependency for one icon.
@@ -104,6 +106,8 @@ interface Row {
 	// the requests): it shows no number, as "No ticks yet".
 	stats: TrackStats | undefined
 	todayOpen: boolean
+	/** A current goal: the target's title, its tooltip line, and whether it's needed today */
+	goal: { title: string, line: string, needed: boolean } | null
 }
 
 // Cells carry their track and date (also as data attributes), so an editable
@@ -125,8 +129,21 @@ const rows = computed<Row[]>(() => visibleTracks.value.map((track) => {
 		stats: trackStats,
 		// Any stored value is an entry for a Number or Choice, 0 included
 		todayOpen: track.type === 'number' || track.type === 'choice' ? cells[0].value === null : (cells[0].value ?? 0) <= 0,
+		goal: goalOf(track, trackStats),
 	}
 }))
+
+// A track's current goal as the stats have it, as of today
+function goalOf(track: Track, trackStats: TrackStats | undefined): Row['goal'] {
+	const version = track.goal
+	const goalStats = trackStats?.goals?.find(g => g.versionId === version?.id)
+	if (!version || !goalStats) return null
+	return {
+		title: widgetGoalTitle(goalStats, version, track, today.value),
+		line: widgetTooltipLine(goalStats, version, track, today.value),
+		needed: goalStats.state === 'neededToday',
+	}
+}
 
 function numText(row: Row): string {
 	return row.stats?.current ? String(row.stats.current.length) : '–'
@@ -310,7 +327,7 @@ function showNameTooltip(event: Event, row: Row): void {
 }
 
 function showNumTooltip(event: Event, row: Row): void {
-	showTooltip(event.currentTarget as HTMLElement, { lines: [numTooltip(row)] })
+	showTooltip(event.currentTarget as HTMLElement, { lines: row.goal ? [numTooltip(row), row.goal.line] : [numTooltip(row)] })
 }
 
 // --- Lifecycle ---
@@ -372,7 +389,11 @@ onBeforeUnmount(() => {
 						@pointerenter="showNameTooltip($event, row)"
 						@pointerleave="hideTooltip"
 						@focus="showNameTooltip($event, row)"
-						@blur="hideTooltip"><span :class="$style.nameText">{{ row.track.name }}</span></a>
+						@blur="hideTooltip"><span :class="$style.nameText">{{ row.track.name }}</span><span v-if="row.goal"
+							role="img"
+							:aria-label="row.goal.title"
+							:title="row.goal.title"
+							:class="[$style.goalTarget, row.goal.needed && $style.goalNeeded]"><NcIconSvgWrapper :path="MDI_TARGET" :size="14" /></span></a>
 					<span v-for="(cell, i) in row.cells"
 						:key="cell.date"
 						role="img"
@@ -391,7 +412,7 @@ onBeforeUnmount(() => {
 						@pointerenter="showNumTooltip($event, row)"
 						@pointerleave="hideTooltip">
 						<span aria-hidden="true">{{ numText(row) }}</span>
-						<span :class="$style.visuallyHidden">{{ numTooltip(row) }}</span>
+						<span :class="$style.visuallyHidden">{{ row.goal ? `${numTooltip(row)}. ${row.goal.line}` : numTooltip(row) }}</span>
 					</span>
 				</div>
 			</div>
@@ -576,6 +597,19 @@ onBeforeUnmount(() => {
 .name:hover,
 .name:focus-visible {
 	background-color: var(--color-background-hover);
+}
+
+/* After the name, outside its clamp, so it shows on a cut name too: grey, the
+   theme colour when the goal is needed today */
+.goalTarget {
+	flex: none;
+	display: inline-flex;
+	margin-inline-start: 4px;
+	color: var(--color-text-maxcontrast);
+}
+
+.goalNeeded {
+	color: var(--color-primary-element);
 }
 
 /* The two-line clamp lives here, not on .name: padding on the clamped box

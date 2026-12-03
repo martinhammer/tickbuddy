@@ -38,12 +38,12 @@ describe('valueText', () => {
 })
 
 function makeTrack(fields: Partial<Track>): Track {
-	const track: Track = { id: 1, name: 'Run', type: 'number', sortOrder: 1, private: false, archivedAt: null, publicLinkCount: 0, unit: null, decimalPlaces: null, allowNegative: null, options: null, orderedScale: null }
+	const track: Track = { id: 1, name: 'Run', type: 'number', sortOrder: 1, private: false, archivedAt: null, publicLinkCount: 0, unit: null, decimalPlaces: null, allowNegative: null, options: null, orderedScale: null, goal: null }
 	return { ...track, ...fields }
 }
 
 function makeStats(minValue: number | null, maxValue: number | null): TrackStats {
-	const empty = { trackId: 1, total: 0, weeklyMean: 0, last7: 0, previous7: 0, peak7: 0, current: null, upToYesterday: false, longestStreak: null, longestBreak: null, firstTick: null, lastTick: null }
+	const empty = { trackId: 1, total: 0, weeklyMean: 0, last7: 0, previous7: 0, peak7: 0, current: null, upToYesterday: false, longestStreak: null, longestBreak: null, firstTick: null, lastTick: null, goals: [] }
 	return { ...empty, minValue, maxValue }
 }
 

@@ -8,15 +8,16 @@ import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwit
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
-import { MDI_ARCHIVE_OUTLINE, MDI_DELETE_OUTLINE, MDI_FORMAT_LIST_CHECKS, MDI_LINK_VARIANT, MDI_PENCIL_OUTLINE } from '../icons.ts'
+import { MDI_ARCHIVE_OUTLINE, MDI_DELETE_OUTLINE, MDI_FORMAT_LIST_CHECKS, MDI_LINK_VARIANT, MDI_PENCIL_OUTLINE, MDI_TARGET } from '../icons.ts'
 import { trackSubname } from '../publicLinks.ts'
 import type { Track, TrackOption } from '../types.ts'
+import GoalTab from './GoalTab.vue'
 import PublicLinksTab from './PublicLinksTab.vue'
 
 // A track's details in Nextcloud's sidebar: the name with a rename pencil after
-// it and the type, then two tabs. Details holds the Private switch, and Archive
+// it and the type, then three tabs. Details holds the Private switch, and Archive
 // and Delete as buttons rather than behind a ⋯ menu (as on Tickdroid's track
-// screen); Public links holds the track's links. The sidebar opens on Details,
+// screen); Goal holds the track's goal; Public links holds the track's links. The sidebar opens on Details,
 // and keeps the tab shown when another track's sidebar replaces this one's, as
 // Files' sidebar does.
 //
@@ -52,6 +53,8 @@ const emit = defineEmits<{
 	delete: []
 	/** A public link was created or revoked */
 	'links-changed': []
+	/** The goal was set, changed, ended or deleted */
+	'goals-changed': []
 }>()
 
 // Kept across a track change: this component stays mounted while the track
@@ -309,7 +312,16 @@ async function finishWithKey(finish: () => void): Promise<void> {
 				</div>
 			</div>
 		</NcAppSidebarTab>
-		<NcAppSidebarTab id="public-links" name="Public links" :order="2">
+		<NcAppSidebarTab id="goal" name="Goal" :order="2">
+			<template #icon>
+				<NcIconSvgWrapper :path="MDI_TARGET" :size="20" />
+			</template>
+			<!-- Mounted each time the tab is shown, so it loads afresh and starts on its view -->
+			<GoalTab v-if="activeTab === 'goal'"
+				:track="track"
+				@changed="emit('goals-changed')" />
+		</NcAppSidebarTab>
+		<NcAppSidebarTab id="public-links" name="Public links" :order="3">
 			<template #icon>
 				<NcIconSvgWrapper :path="MDI_LINK_VARIANT" :size="20" />
 			</template>
