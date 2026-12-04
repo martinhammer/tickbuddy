@@ -27,6 +27,7 @@ import {
 	versionDatesText,
 	versionResultText,
 	weekStartOf,
+	journalGoalTitle,
 	widgetGoalText,
 } from './goals.ts'
 import type { GoalFields, GoalPeriod, GoalStats, GoalVersion, Run, Track } from './types.ts'
@@ -68,6 +69,7 @@ function stats(fields: Partial<GoalStats> = {}): GoalStats {
 		state: 'onTrack',
 		remaining: 2,
 		daysLeft: 2,
+		neededAtDayStart: false,
 		current: null,
 		longestStreak: null,
 		periodsMet: 0,
@@ -229,6 +231,17 @@ describe('Today\'s goal line', () => {
 		expect(progressText(stats({ progress: 18 }), goal({ value: 100, aggregate: 'sum', period: { unit: 'month', count: 1 } }), km, L))
 			.toBe('18 of 100 km this month')
 		expect(progressText(stats({ state: 'noEntries', progress: null }), goal({ aggregate: 'average' }), kg, L)).toBe('')
+	})
+})
+
+describe('the Journal', () => {
+	const today = '2026-12-05'
+
+	it('titles the goal with its sentence and state', () => {
+		expect(journalGoalTitle(stats({ state: 'neededToday' }), goal({ value: 5 }), yesNo, today, L)).toBe('At least 5 times per week · Needed today')
+		expect(journalGoalTitle(stats({ progress: 13, remaining: 2 }), goal({ comparison: 'atMost', value: 15 }), counter, today, L)).toBe('At most 15 per week · 2 left')
+		expect(journalGoalTitle(stats({ state: 'met', progress: 4 }), goal({ value: 4 }), yesNo, today, L)).toBe('At least 4 times per week · Met this week')
+		expect(journalGoalTitle(stats({ state: 'inProgress', progress: 71.4 }), goal({ aggregate: 'average', value: 72 }), kg, today, L)).toBe('At least 72.0 kg on average per week')
 	})
 })
 

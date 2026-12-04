@@ -544,7 +544,7 @@ Every track gets an entry, also with no ticks, in track list order. Private trac
 ### Preferences
 
 #### `GET /api/preferences`
-The web app's toolbar choices (`journalLayoutDesktop`/`Mobile`, `showPrivateDesktop`/`Mobile`, `editableDaysDesktop`/`Mobile`): only the web reads those. With `features.goals`, also **`firstDayOfWeek`**, 0 (Sunday) to 6 (Saturday): the user's first day of the week as Nextcloud has it (Personal settings, else the locale's first day). It isn't Tickbuddy's and is read-only; goals' weeks start on it, and every client may read it, for an editor's "weeks start Monday" before any goal exists.
+The web app's toolbar choices (`journalLayoutDesktop`/`Mobile`, `showPrivateDesktop`/`Mobile`, `editableDaysDesktop`/`Mobile`, `goalFilterDesktop`/`Mobile`): only the web reads those. With `features.goals`, also **`firstDayOfWeek`**, 0 (Sunday) to 6 (Saturday): the user's first day of the week as Nextcloud has it (Personal settings, else the locale's first day). It isn't Tickbuddy's and is read-only; goals' weeks start on it, and every client may read it, for an editor's "weeks start Monday" before any goal exists.
 
 #### `PUT /api/preferences`
 Changes only the toolbar fields sent. `firstDayOfWeek` is ignored if sent: it can only be changed in Nextcloud.
@@ -604,7 +604,7 @@ Each entry gains `goals`, one per goal:
 {
   "goalId": 12, "versionId": 41,
   "period": {"from": "2026-11-30", "to": "2026-12-06"},
-  "progress": 1, "state": "neededToday", "remaining": 2, "daysLeft": 2,
+  "progress": 1, "state": "neededToday", "remaining": 2, "daysLeft": 2, "neededAtDayStart": true,
   "current": {"isStreak": true, "length": 3, "from": "2026-11-09", "to": "2026-11-29"},
   "longestStreak": {"isStreak": true, "length": 6, "from": "2026-09-14", "to": "2026-10-25"},
   "periodsMet": 9, "periodsEvaluated": 11,
@@ -622,6 +622,7 @@ Each entry gains `goals`, one per goal:
   - `atLimit`, `overLimit` — at or above the upper end (`atMost`, `exactly`, `between`);
   - `noEntries`, `inProgress` — a Number average without, or with, entries so far.
 - `remaining`: as above, `null` for `met`, `atLimit`, `overLimit`, `noEntries`, `inProgress`. `daysLeft`: the period's days from the end day on, the end day included unless it already counts.
+- `neededAtDayStart`: whether the goal needed a tick today **as the day began**: the `neededToday` rule with today's own entry left out, so a tick today never changes it (a daily goal ticked this morning reads `met` and `neededAtDayStart: true`). Never for an average or `atMost`. `false` with no current version, when the end day isn't today (`to` before today), and on an archived track. For a "needed today" list that holds still while the user ticks; show the state from `state`.
 - `current`: the current **goal streak** (`isStreak: true`) or **goal break**, `length` in **periods** (multiply by `period.count` to show weeks or months), `null` before the first result. A finished period is met or missed; a Number average without entries has no result and is skipped. The open period never ends a goal streak, and joins it once `met`. A goal streak carries on across versions with the same unit and count, and starts afresh when the period changes or a whole day, week or month (the period's unit, whatever its count) had no goal: a 3-month goal ended on 3 Dec and set again on 18 Feb starts afresh (January had none), set again on 10 Dec it carries on.
 - `longestStreak`, `periodsMet`, `periodsEvaluated`: over every version with the current version's unit and count; finished periods only for the counts.
 - `versions`: each version's own counts, in the goal's order.

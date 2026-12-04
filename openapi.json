@@ -266,6 +266,7 @@
                     "state",
                     "remaining",
                     "daysLeft",
+                    "neededAtDayStart",
                     "current",
                     "longestStreak",
                     "periodsMet",
@@ -324,6 +325,9 @@
                         "type": "integer",
                         "format": "int64",
                         "nullable": true
+                    },
+                    "neededAtDayStart": {
+                        "type": "boolean"
                     },
                     "current": {
                         "nullable": true,
@@ -573,6 +577,8 @@
                     "showPrivateMobile",
                     "editableDaysDesktop",
                     "editableDaysMobile",
+                    "goalFilterDesktop",
+                    "goalFilterMobile",
                     "firstDayOfWeek"
                 ],
                 "properties": {
@@ -592,6 +598,12 @@
                         "type": "string"
                     },
                     "editableDaysMobile": {
+                        "type": "string"
+                    },
+                    "goalFilterDesktop": {
+                        "type": "string"
+                    },
+                    "goalFilterMobile": {
                         "type": "string"
                     },
                     "firstDayOfWeek": {
@@ -4472,7 +4484,7 @@
             "get": {
                 "operationId": "preferences-index",
                 "summary": "Get the current user's preferences",
-                "description": "The six toolbar choices are the web's own. `firstDayOfWeek` (0 Sunday to 6 Saturday) is the user's first day of the week as Nextcloud has it (Personal settings, else the locale's), read-only, the day goals' weeks start on; see the `goals` capability.",
+                "description": "The eight toolbar choices are the web's own. `firstDayOfWeek` (0 Sunday to 6 Saturday) is the user's first day of the week as Nextcloud has it (Personal settings, else the locale's), read-only, the day goals' weeks start on; see the `goals` capability.",
                 "tags": [
                     "preferences"
                 ],
@@ -4644,6 +4656,18 @@
                                         "nullable": true,
                                         "default": null,
                                         "description": "Days a click can change on mobile: \"activeDay\", \"activeAndPrevious\", \"oneWeek\" or \"allDays\""
+                                    },
+                                    "goalFilterDesktop": {
+                                        "type": "string",
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "Tracks Today and the Journal show on desktop: \"all\", \"withGoal\" (a current goal) or \"neededToday\" (a goal that needed a tick today)"
+                                    },
+                                    "goalFilterMobile": {
+                                        "type": "string",
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "Tracks Today and the Journal show on mobile: as `goalFilterDesktop`"
                                     }
                                 }
                             }

@@ -65,6 +65,8 @@ export interface GoalStats {
 	state: GoalState | null
 	remaining: number | null
 	daysLeft: number | null
+	/** Whether the goal needed a tick today as the day began, whatever today's tick (the goal filter). */
+	neededAtDayStart: boolean
 	/** The goal streak or break, in periods. */
 	current: Run | null
 	longestStreak: Run | null
@@ -155,6 +157,9 @@ export type JournalLayout = 'daysDown' | 'tracksDown'
 export type EditableDays = 'activeDay' | 'activeAndPrevious' | 'oneWeek' | 'allDays'
 
 /** `GET /api/preferences`: the toolbar choices, one value per device class. */
+/** Which tracks Today and the Journal show: all, those with a current goal, or those whose goal needed a tick today. */
+export type GoalFilter = 'all' | 'withGoal' | 'neededToday'
+
 export interface Preferences {
 	journalLayoutDesktop: JournalLayout
 	journalLayoutMobile: JournalLayout
@@ -162,6 +167,8 @@ export interface Preferences {
 	showPrivateMobile: boolean
 	editableDaysDesktop: EditableDays
 	editableDaysMobile: EditableDays
+	goalFilterDesktop: GoalFilter
+	goalFilterMobile: GoalFilter
 	/** Nextcloud's first day of the week (0 Sunday to 6 Saturday), read-only. */
 	firstDayOfWeek?: number
 }

@@ -647,6 +647,20 @@ final class StatsServiceTest extends TestCase {
 		$this->assertSame(1, $s['goals'][0]['periodsMet']);
 	}
 
+	public function testNeededAtDayStartOnlyForTheRealTodayOfAnActiveTrack(): void {
+		// At least 5 this week, Monday ticked: 4 more, Thursday to Sunday left
+		$this->tickMapper->method('findValuesByUser')->willReturn([3 => ['2026-10-05' => 1, '2026-10-08' => 1]]);
+		$this->goalService->method('forTracks')->willReturn([3 => [self::goalRecord(3, '2026-10-05', null, 5)]]);
+		$track = $this->makeTrack(3);
+		$this->trackService->method('find')->willReturn($track);
+
+		$this->assertTrue($this->service->forUser($this->userId, self::TODAY, 3, false, false)[0]['goals'][0]['neededAtDayStart']);
+
+		// Archived today: its day stands still, so never needed
+		$track->setArchivedAt(self::TODAY);
+		$this->assertFalse($this->service->forUser($this->userId, self::TODAY, 3, false, false)[0]['goals'][0]['neededAtDayStart']);
+	}
+
 	public function testToSetsTheGoalsEndDay(): void {
 		$this->trackService->method('find')->willReturn($this->makeTrack(3));
 		$this->tickMapper->method('findValuesByUser')->willReturn([]);

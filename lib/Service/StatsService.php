@@ -81,7 +81,7 @@ class StatsService {
 		// Read once per call, only when there are goals: a change moves every weekly result
 		$weekStart = $goals === [] ? 1 : $this->weekStart->forUser($userId);
 
-		return array_values(array_map(function (Track $track) use ($userId, $values, $last, $start, $includeRuns, $goals, $weekStart): array {
+		return array_values(array_map(function (Track $track) use ($userId, $values, $last, $start, $includeRuns, $goals, $weekStart, $today): array {
 			$archivedAt = $track->getArchivedAt();
 			$end = $archivedAt !== null && $archivedAt < $last ? $archivedAt : $last;
 			$type = $track->getType();
@@ -95,7 +95,9 @@ class StatsService {
 				$stats['maxValue'] = null;
 				$stats['minValue'] = null;
 			}
-			$stats['goals'] = $this->goalStats($userId, $track, $goals[$track->getId()] ?? [], $values[$track->getId()] ?? [], $start, $last, $end, $weekStart);
+			// "As the day began" is about the real today only, never an archived track's day
+			$realToday = $archivedAt === null && $end === $today ? $today : null;
+			$stats['goals'] = $this->goalStats($userId, $track, $goals[$track->getId()] ?? [], $values[$track->getId()] ?? [], $start, $last, $end, $weekStart, $realToday);
 			return ['trackId' => $track->getId()] + $stats;
 		}, $tracks));
 	}
@@ -109,7 +111,7 @@ class StatsService {
 	 * @param array<string, int> $values The track's values from $start (or all)
 	 * @return list<TickbuddyGoalStats>
 	 */
-	private function goalStats(string $userId, Track $track, array $records, array $values, ?string $start, string $last, string $end, int $weekStart): array {
+	private function goalStats(string $userId, Track $track, array $records, array $values, ?string $start, string $last, string $end, int $weekStart, ?string $today): array {
 		if ($records === []) {
 			return [];
 		}
@@ -129,7 +131,7 @@ class StatsService {
 				continue;
 			}
 			$entries[] = ['goalId' => $record->goal->getId()]
-				+ GoalEvaluator::evaluate($values, $record->toEvaluator(), $end, $weekStart, $type, $decimalPlaces);
+				+ GoalEvaluator::evaluate($values, $record->toEvaluator(), $end, $weekStart, $type, $decimalPlaces, $today);
 		}
 		return $entries;
 	}

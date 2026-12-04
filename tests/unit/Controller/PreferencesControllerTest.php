@@ -18,6 +18,8 @@ final class PreferencesControllerTest extends TestCase {
 		'showPrivateMobile' => false,
 		'editableDaysDesktop' => 'allDays',
 		'editableDaysMobile' => 'activeDay',
+		'goalFilterDesktop' => 'all',
+		'goalFilterMobile' => 'all',
 		'firstDayOfWeek' => 1,
 	];
 
@@ -81,12 +83,26 @@ final class PreferencesControllerTest extends TestCase {
 		$this->assertSame(array_replace(self::STARTING, ['editableDaysMobile' => 'activeAndPrevious']), $response->getData());
 	}
 
+	public function testGoalFilterStoresEachValue(): void {
+		foreach (['withGoal', 'neededToday', 'all'] as $value) {
+			$response = $this->controller()->update(goalFilterDesktop: $value, goalFilterMobile: $value);
+			$this->assertSame(200, $response->getStatus());
+			$this->assertSame(['goal_filter_desktop' => $value, 'goal_filter_mobile' => $value], $this->stored);
+			$this->assertSame(array_replace(self::STARTING, ['goalFilterDesktop' => $value, 'goalFilterMobile' => $value]), $response->getData());
+		}
+		// A stored value no longer allowed reads as all
+		$this->stored = ['goal_filter_mobile' => 'any'];
+		$this->assertSame('all', $this->controller()->index()->getData()['goalFilterMobile']);
+	}
+
 	public static function badValues(): array {
 		return [
 			'journalLayoutDesktop' => [['journalLayoutDesktop' => 'x']],
 			'journalLayoutMobile' => [['journalLayoutMobile' => 'DAYS_DOWN']],
 			'editableDaysDesktop' => [['editableDaysDesktop' => '']],
 			'editableDaysMobile' => [['editableDaysMobile' => 'x']],
+			'goalFilterDesktop' => [['goalFilterDesktop' => 'x']],
+			'goalFilterMobile' => [['goalFilterMobile' => 'needed']],
 		];
 	}
 

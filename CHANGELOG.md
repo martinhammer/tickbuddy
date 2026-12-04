@@ -7,8 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
-- Goals: a Goal tab in the track's sidebar, a goal line on Today, the goal in the Tracks list, goal cards in Analytics and a target in the dashboard widget
-- API: `/api/goals`, `goal` on tracks, `goals` in stats, `firstDayOfWeek` in preferences (flag `goals`)
+- Goals: a Goal tab in the track's sidebar, a goal line on Today, the goal in the Tracks list, goal cards in Analytics and a target in the dashboard widget and the Journal
+- A goal filter on Today and the Journal: all tracks, tracks with a goal, or those needed today
+- API: `/api/goals`, `goal` on tracks, `goals` in stats (with `neededAtDayStart`), `firstDayOfWeek` in preferences (flag `goals`)
 
 ### Changed
 - Analytics' Weeks chart starts weeks on your Nextcloud first day of the week, and labels them by their first date

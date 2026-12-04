@@ -58,6 +58,7 @@ use OCA\Tickbuddy\ResponseDefinitions;
  *     state: ?string,
  *     remaining: int|float|null,
  *     daysLeft: ?int,
+ *     neededAtDayStart: bool,
  *     current: ?TickbuddyRun,
  *     longestStreak: ?TickbuddyRun,
  *     periodsMet: int,
@@ -93,9 +94,10 @@ final class GoalEvaluator {
 	 * @param int $weekStart The user's first day of the week, 0 (Sunday) to 6
 	 * @param string $trackType boolean, counter, number or choice
 	 * @param ?int $decimalPlaces A Number's decimal places, to round an average
+	 * @param ?string $today The real today, YYYY-MM-DD, when E is it and the track isn't archived; null otherwise, so `neededAtDayStart` is false
 	 * @return GoalEvaluation
 	 */
-	public static function evaluate(array $values, array $versions, string $end, int $weekStart, string $trackType, ?int $decimalPlaces): array {
+	public static function evaluate(array $values, array $versions, string $end, int $weekStart, string $trackType, ?int $decimalPlaces, ?string $today = null): array {
 		$endDay = self::day($end);
 		/** @var array<int, int> $byDay */
 		$byDay = [];
@@ -151,6 +153,7 @@ final class GoalEvaluator {
 			'state' => null,
 			'remaining' => null,
 			'daysLeft' => null,
+			'neededAtDayStart' => false,
 		];
 		$openMet = false;
 		if ($open !== null && $openIndex !== null) {
@@ -164,6 +167,8 @@ final class GoalEvaluator {
 				'state' => $state['state'],
 				'remaining' => $isNumber && $state['remaining'] !== null ? NumberValue::toWire($state['remaining']) : $state['remaining'],
 				'daysLeft' => $state['daysLeft'],
+				'neededAtDayStart' => $today !== null && $end === $today
+					&& self::neededAtDayStart($version, $trackType, $byDay, $open['start'], $open['last'], $endDay),
 			];
 		}
 
@@ -446,6 +451,28 @@ final class GoalEvaluator {
 			return $state(self::STATE_ON_TRACK, $hi - $p);
 		}
 		return $state($p === $hi ? self::STATE_AT_LIMIT : self::STATE_OVER_LIMIT, null);
+	}
+
+	/**
+	 * Whether the open period needed a tick on E as the day began: openState's
+	 * `neededToday` rule with E's own entry left out, so a tick on E never
+	 * changes it (the goal filter's "Needed today"). Never for an average.
+	 *
+	 * @param GoalVersionData $version
+	 * @param array<int, int> $byDay Days on or before E only
+	 */
+	private static function neededAtDayStart(array $version, string $type, array $byDay, int $start, int $last, int $endDay): bool {
+		if (($type === 'number' && $version['aggregate'] === 'average') || $version['comparison'] === 'atMost') {
+			return false;
+		}
+		$lo = $version['value'];
+		[$p] = $endDay > $start ? self::measure($version, $type, $byDay, $start, $endDay - 1) : [0, 0];
+		if ($type === 'boolean' || $type === 'choice') {
+			// E doesn't count yet: the days from E to the period's last, E included
+			return $lo - $p === $last - $endDay + 1;
+		}
+		// A sum: needed on the period's last day only
+		return $endDay === $last && $p < $lo;
 	}
 
 	/**

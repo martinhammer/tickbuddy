@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import { addDays, isWeekend, parseDateStr, userLocale } from '../dates.ts'
-import type { JournalActions } from '../journal.ts'
+import { MDI_BULLSEYE_ARROW } from '../icons.ts'
+import type { JournalActions, JournalGoal } from '../journal.ts'
 import type { Track } from '../types.ts'
 import JournalCell from './JournalCell.vue'
 
@@ -9,6 +11,8 @@ import JournalCell from './JournalCell.vue'
 
 const props = defineProps<{
 	tracks: Track[]
+	/** Current goals by track id */
+	goals: Map<number, JournalGoal>
 	dates: string[]
 	today: string
 	actions: JournalActions
@@ -21,12 +25,17 @@ const emit = defineEmits<{
 const shortFormatter = new Intl.DateTimeFormat(userLocale, { weekday: 'short', month: 'short', day: 'numeric' })
 const yearFormatter = new Intl.DateTimeFormat(userLocale, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
 
-// The unit's line under the names exists only when a track on screen has a unit
-const hasUnits = computed(() => props.tracks.some(t => t.type === 'number' && t.unit))
+// The line under the names, for a unit and a goal's target, exists only when a
+// track on screen has a unit or a current goal
+const hasUnitLine = computed(() => props.tracks.some(t => (t.type === 'number' && t.unit) || props.goals.has(t.id)))
 
-// The full name, and the unit on a second line
+// The full name, the unit and the goal, each on its own line
 function headerTitle(track: Track): string {
-	return track.type === 'number' && track.unit ? `${track.name}\n${track.unit}` : track.name
+	const lines = [track.name]
+	if (track.type === 'number' && track.unit) lines.push(track.unit)
+	const goal = props.goals.get(track.id)
+	if (goal) lines.push(goal.title)
+	return lines.join('\n')
 }
 
 // As Edit journal: "Today", "Yesterday", then the date (with its year outside this one)
@@ -70,7 +79,15 @@ onBeforeUnmount(() => {
 							:title="headerTitle(track)"
 							@click="actions.openTrack(track.id)">
 							<span :class="$style.trackName">{{ track.name }}</span>
-							<span v-if="hasUnits" :class="$style.unit">{{ track.type === 'number' ? track.unit : '' }}</span>
+							<span v-if="hasUnitLine" :class="$style.unit">
+								{{ track.type === 'number' ? track.unit : '' }}
+								<NcIconSvgWrapper v-if="goals.get(track.id)"
+									:path="MDI_BULLSEYE_ARROW"
+									:size="13"
+									inline
+									aria-hidden="true"
+									:class="[$style.goalIcon, goals.get(track.id)?.needed && $style.goalNeeded]" />
+							</span>
 						</button>
 					</th>
 				</tr>
@@ -182,12 +199,22 @@ onBeforeUnmount(() => {
 	text-overflow: ellipsis;
 }
 
-/* Kept when empty (a track without a unit), so the names stay aligned */
+/* Kept when empty (a track without a unit or goal), so the names stay aligned */
 .unit {
 	min-height: 1.3em;
 	color: var(--color-text-maxcontrast);
 	font-size: 12px;
 	font-weight: normal;
+}
+
+/* The goal's target after the unit ("kg ◎"), centred on the capitals
+   (nextcloud vue-frontend skill); the theme colour while needed today */
+.goalIcon.goalIcon:global(.icon-vue.icon-vue--inline) {
+	vertical-align: calc(0.35em - 6.5px);
+}
+
+.goalNeeded {
+	color: var(--color-primary-element);
 }
 
 .grid .trackButton:hover,

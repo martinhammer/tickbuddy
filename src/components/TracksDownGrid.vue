@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import { isWeekend, parseDateStr, userLocale } from '../dates.ts'
-import type { JournalActions } from '../journal.ts'
+import { MDI_BULLSEYE_ARROW } from '../icons.ts'
+import type { JournalActions, JournalGoal } from '../journal.ts'
 import { decimalsOf, formatNumber } from '../numberValue.ts'
 import type { Track } from '../types.ts'
 import JournalCell from './JournalCell.vue'
@@ -11,6 +13,8 @@ import JournalCell from './JournalCell.vue'
 
 const props = defineProps<{
 	tracks: Track[]
+	/** Current goals by track id */
+	goals: Map<number, JournalGoal>
 	dates: string[]
 	today: string
 	actions: JournalActions
@@ -25,8 +29,16 @@ const weekdayFormatter = new Intl.DateTimeFormat(userLocale, { weekday: 'narrow'
 // The unit's line under the names exists only when a track on screen has a unit
 const hasUnits = computed(() => props.tracks.some(t => t.type === 'number' && t.unit))
 
+// The target column exists only when a track on screen has a current goal
+const hasGoals = computed(() => props.tracks.some(t => props.goals.has(t.id)))
+
+// The full name, the unit and the goal, each on its own line
 function nameTitle(track: Track): string {
-	return track.type === 'number' && track.unit ? `${track.name}\n${track.unit}` : track.name
+	const lines = [track.name]
+	if (track.type === 'number' && track.unit) lines.push(track.unit)
+	const goal = props.goals.get(track.id)
+	if (goal) lines.push(goal.title)
+	return lines.join('\n')
 }
 
 // Day columns stay narrow with only Yes/No and Counter on screen; with a Number
@@ -106,15 +118,25 @@ onBeforeUnmount(() => {
 			</thead>
 			<tbody>
 				<tr v-for="track in tracks" :key="track.id">
-					<th scope="row" :class="$style.nameCell">
-						<button type="button"
-							:class="$style.nameButton"
-							:aria-label="`Show analytics for ${track.name}`"
-							:title="nameTitle(track)"
-							@click="actions.openTrack(track.id)">
-							<span :class="$style.name">{{ track.name }}</span>
-							<span v-if="hasUnits" :class="$style.unit">{{ track.type === 'number' ? track.unit : '' }}</span>
-						</button>
+					<th scope="row" :class="[$style.nameCell, hasGoals && $style.nameCellGoals]">
+						<div :class="$style.nameRow">
+							<button type="button"
+								:class="$style.nameButton"
+								:aria-label="`Show analytics for ${track.name}`"
+								:title="nameTitle(track)"
+								@click="actions.openTrack(track.id)">
+								<span :class="$style.name">{{ track.name }}</span>
+								<span v-if="hasUnits" :class="$style.unit">{{ track.type === 'number' ? track.unit : '' }}</span>
+							</button>
+							<!-- The target column, part of the sticky name cell so it stays beside the names -->
+							<span v-if="hasGoals" :class="[$style.target, goals.get(track.id)?.needed && $style.goalNeeded]">
+								<NcIconSvgWrapper v-if="goals.get(track.id)"
+									:path="MDI_BULLSEYE_ARROW"
+									:size="16"
+									inline
+									aria-hidden="true" />
+							</span>
+						</div>
 					</th>
 					<td v-for="date in dates"
 						:key="date"
@@ -136,6 +158,7 @@ onBeforeUnmount(() => {
 }
 
 .grid {
+	--target-width: 22px;
 	/* The day columns' width: 38px with only Yes/No and Counter on screen. With a
 	   Number or Choice, the widest number plus padding, never less than the floor */
 	--day-width: 38px;
@@ -235,6 +258,31 @@ onBeforeUnmount(() => {
 	font-weight: normal;
 }
 
+/* With goals on screen, the target column after the names, which keep their
+   full width: the days start that much further along */
+.nameCellGoals {
+	max-width: calc(180px + var(--target-width));
+}
+
+.nameRow {
+	display: flex;
+	align-items: center;
+}
+
+/* 22px, the icon centred, as the widget's target column; empty without a goal */
+.target {
+	flex: none;
+	display: flex;
+	justify-content: center;
+	width: var(--target-width);
+	margin-inline-start: auto;
+	color: var(--color-text-maxcontrast);
+}
+
+.goalNeeded {
+	color: var(--color-primary-element);
+}
+
 /* Styled like Days down's track headings */
 .grid .nameButton {
 	display: flex;
@@ -304,6 +352,10 @@ onBeforeUnmount(() => {
 
 	.nameCell {
 		max-width: 120px;
+	}
+
+	.nameCellGoals {
+		max-width: calc(120px + var(--target-width));
 	}
 }
 </style>

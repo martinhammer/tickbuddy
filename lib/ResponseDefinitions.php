@@ -146,6 +146,9 @@ namespace OCA\Tickbuddy;
  * How a goal stands. `versionId` is the version of the open period, the one
  * holding the end day; with none (the goal ended), it and `period`,
  * `progress`, `state`, `remaining`, `daysLeft` and `current` are null.
+ * `neededAtDayStart` is whether the goal needed a tick today as the day
+ * began, whatever today's tick: false with no current version, an end day
+ * other than today, or an archived track.
  * `state` is "onTrack", "neededToday", "met", "cantBeMet", "atLimit",
  * "overLimit", "noEntries" or "inProgress". Goal streaks and breaks count
  * periods. Progress can exceed 32 bits.
@@ -158,6 +161,7 @@ namespace OCA\Tickbuddy;
  *     state: ?string,
  *     remaining: int|float|null,
  *     daysLeft: ?int,
+ *     neededAtDayStart: bool,
  *     current: ?TickbuddyRun,
  *     longestStreak: ?TickbuddyRun,
  *     periodsMet: int,
@@ -211,6 +215,8 @@ namespace OCA\Tickbuddy;
  *     showPrivateMobile: bool,
  *     editableDaysDesktop: string,
  *     editableDaysMobile: string,
+ *     goalFilterDesktop: string,
+ *     goalFilterMobile: string,
  *     firstDayOfWeek: int,
  * }
  *

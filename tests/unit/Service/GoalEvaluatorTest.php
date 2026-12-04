@@ -58,8 +58,8 @@ final class GoalEvaluatorTest extends TestCase {
 	 * @param array<string, int> $values
 	 * @param list<array<string, mixed>> $versions
 	 */
-	private static function evaluate(array $values, array $versions, string $end, string $type = 'boolean', int $weekStart = self::MONDAY, ?int $decimalPlaces = null): array {
-		return GoalEvaluator::evaluate($values, array_map(fn ($v) => self::version($v), $versions), $end, $weekStart, $type, $decimalPlaces);
+	private static function evaluate(array $values, array $versions, string $end, string $type = 'boolean', int $weekStart = self::MONDAY, ?int $decimalPlaces = null, ?string $today = null): array {
+		return GoalEvaluator::evaluate($values, array_map(fn ($v) => self::version($v), $versions), $end, $weekStart, $type, $decimalPlaces, $today);
 	}
 
 	private static function goalRun(bool $isStreak, int $length, string $from, string $to): array {
@@ -291,6 +291,79 @@ final class GoalEvaluatorTest extends TestCase {
 		$this->assertSame(1, $g['remaining']);
 		$this->assertSame(1, $g['daysLeft']);
 		$this->assertNull($g['current']);
+	}
+
+	// --- Needed as the day began (the goal filter) ---
+
+	public function testADailyGoalTickedTodayWasStillNeededAtDayStart(): void {
+		// Floss, at least 1 time per day, ticked this morning: met, and needed as the day began
+		$floss = [['value' => 1, 'unit' => 'day', 'since' => '2026-12-01']];
+		$g = self::evaluate(self::ticks(['2026-12-05']), $floss, '2026-12-05', today: '2026-12-05');
+		$this->assertSame('met', $g['state']);
+		$this->assertTrue($g['neededAtDayStart']);
+
+		$open = self::evaluate([], $floss, '2026-12-05', today: '2026-12-05');
+		$this->assertSame('neededToday', $open['state']);
+		$this->assertTrue($open['neededAtDayStart']);
+	}
+
+	public function testAWeeklyCountIsNeededAtDayStartWhenWhatIsLeftFillsTheDays(): void {
+		// At least 3 a week, 1 by Friday: 2 needed, Saturday and Sunday left; today's tick doesn't change it
+		$ticked = self::evaluate(self::ticks(['2026-11-30', '2026-12-05']), [['since' => '2026-11-30']], '2026-12-05', today: '2026-12-05');
+		$this->assertSame('onTrack', $ticked['state']);
+		$this->assertTrue($ticked['neededAtDayStart']);
+
+		// 2 by Friday: 1 needed, 2 days left, so not needed at day start
+		$ahead = self::evaluate(self::ticks(['2026-11-30', '2026-12-01']), [['since' => '2026-11-30']], '2026-12-05', today: '2026-12-05');
+		$this->assertFalse($ahead['neededAtDayStart']);
+
+		// Already met before today
+		$met = self::evaluate(self::ticks(['2026-11-30', '2026-12-01', '2026-12-02']), [['since' => '2026-11-30']], '2026-12-05', today: '2026-12-05');
+		$this->assertFalse($met['neededAtDayStart']);
+
+		// More needed than days left: can't be met, not needed
+		$cant = self::evaluate([], [['since' => '2026-11-30']], '2026-12-05', today: '2026-12-05');
+		$this->assertFalse($cant['neededAtDayStart']);
+	}
+
+	public function testAChoiceTickOfAnotherOptionDoesntCount(): void {
+		$v = [['value' => 1, 'unit' => 'day', 'options' => [3], 'since' => '2026-12-01']];
+		$other = self::evaluate(['2026-12-05' => 1], $v, '2026-12-05', 'choice', today: '2026-12-05');
+		$this->assertSame('neededToday', $other['state']);
+		$this->assertTrue($other['neededAtDayStart']);
+		$chosen = self::evaluate(['2026-12-05' => 3], $v, '2026-12-05', 'choice', today: '2026-12-05');
+		$this->assertSame('met', $chosen['state']);
+		$this->assertTrue($chosen['neededAtDayStart']);
+	}
+
+	public function testASumIsNeededAtDayStartOnItsLastDayOnly(): void {
+		$v = [['value' => 10, 'since' => '2026-11-30']];
+		// Sunday, the week's last day, 4 so far and 8 today: met now, needed as the day began
+		$last = self::evaluate(['2026-11-30' => 4, '2026-12-06' => 8], $v, '2026-12-06', 'counter', today: '2026-12-06');
+		$this->assertSame('met', $last['state']);
+		$this->assertTrue($last['neededAtDayStart']);
+		$saturday = self::evaluate(['2026-11-30' => 4], $v, '2026-12-05', 'counter', today: '2026-12-05');
+		$this->assertFalse($saturday['neededAtDayStart']);
+		// Met before the last day began
+		$done = self::evaluate(['2026-11-30' => 10], $v, '2026-12-06', 'counter', today: '2026-12-06');
+		$this->assertFalse($done['neededAtDayStart']);
+	}
+
+	public function testNeverForAnAverageOrAtMost(): void {
+		$avg = [['value' => 70000, 'aggregate' => 'average', 'unit' => 'day', 'since' => '2026-12-01']];
+		$this->assertFalse(self::evaluate([], $avg, '2026-12-05', 'number', today: '2026-12-05')['neededAtDayStart']);
+		$atMost = [['comparison' => 'atMost', 'value' => 1, 'unit' => 'day', 'since' => '2026-12-01']];
+		$this->assertFalse(self::evaluate([], $atMost, '2026-12-05', today: '2026-12-05')['neededAtDayStart']);
+	}
+
+	public function testFalseWhenTheEndDayIsntToday(): void {
+		$floss = [['value' => 1, 'unit' => 'day', 'since' => '2026-12-01']];
+		// `to` before today, or an archived track (StatsService passes no today)
+		$this->assertFalse(self::evaluate([], $floss, '2026-12-04', today: '2026-12-05')['neededAtDayStart']);
+		$this->assertFalse(self::evaluate([], $floss, '2026-12-05')['neededAtDayStart']);
+		// No current version
+		$ended = [['value' => 1, 'unit' => 'day', 'since' => '2026-12-01', 'until' => '2026-12-03']];
+		$this->assertFalse(self::evaluate([], $ended, '2026-12-05', today: '2026-12-05')['neededAtDayStart']);
 	}
 
 	// --- Open period states ---

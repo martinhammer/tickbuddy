@@ -471,6 +471,22 @@ export function goalLineText(parts: GoalLineParts): string {
 }
 
 /**
+ * The goal's line in a Journal header's title: the sentence and the state as
+ * Today writes it, "At least 5 times per week · Needed today"; the sentence
+ * alone where Today shows no state (`inProgress`).
+ *
+ * @param stats the goal's entry in the stats
+ * @param version the goal version
+ * @param track the goal's track
+ * @param today the local date as YYYY-MM-DD
+ * @param locale a BCP 47 tag; the user's locale unless testing
+ */
+export function journalGoalTitle(stats: GoalStats, version: GoalFields, track: Track, today: string, locale: string = userLocale): string {
+	const parts = goalLineParts(stats, version, track, today, locale)
+	return [parts.sentence, parts.state].filter(p => p !== '').join(' · ')
+}
+
+/**
  * The widget's goal state as it stands alone: `line` for the name's tooltip,
  * after the target ("Needed today", "Met this week", "2 left this week", "1
  * more by Sunday", "71.4 kg on average this week"), and `label` in words for
