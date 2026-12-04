@@ -32,13 +32,13 @@ import {
 } from '../goals.ts'
 import {
 	MDI_ARCHIVE_OUTLINE,
+	MDI_BULLSEYE_ARROW,
 	MDI_CHEVRON_DOWN,
 	MDI_CHEVRON_RIGHT,
 	MDI_DELETE_OUTLINE,
 	MDI_INFORMATION_OUTLINE,
 	MDI_PENCIL_OUTLINE,
 	MDI_PLUS,
-	MDI_TARGET,
 } from '../icons.ts'
 import { ocsErrorMessage } from '../ocsError.ts'
 import { httpStatus } from '../strictHandling.ts'
@@ -222,7 +222,7 @@ async function confirmDeleteVersion(): Promise<void> {
 			</NcEmptyContent>
 			<template v-else>
 				<div v-if="current" :class="$style.current">
-					<NcIconSvgWrapper :path="MDI_TARGET" :class="$style.currentIcon" />
+					<NcIconSvgWrapper :path="MDI_BULLSEYE_ARROW" :class="$style.currentIcon" />
 					<div :class="$style.text">
 						<div :class="$style.currentSentence">
 							{{ currentSentence }}

@@ -18,6 +18,7 @@ import {
 	MDI_ARCHIVE_OUTLINE,
 	MDI_ARROW_DOWN,
 	MDI_ARROW_UP,
+	MDI_BULLSEYE_ARROW,
 	MDI_CHART_BAR,
 	MDI_CHEVRON_DOWN,
 	MDI_CHEVRON_RIGHT,
@@ -27,7 +28,6 @@ import {
 	MDI_PENCIL_OUTLINE,
 	MDI_PLUS,
 	MDI_RESTORE,
-	MDI_TARGET,
 	MDI_TRAY_ARROW_DOWN,
 	MDI_TRAY_ARROW_UP,
 } from '../icons.ts'
@@ -419,11 +419,11 @@ onMounted(() => {
 							<span>{{ subnameParts(track).before }}</span>
 							<template v-if="subnameParts(track).goal">
 								<span>{{ ' · ' }}</span>
-								<NcIconSvgWrapper :path="MDI_TARGET"
+								<NcIconSvgWrapper :path="MDI_BULLSEYE_ARROW"
 									:size="12"
 									inline
 									:class="$style.goalIcon" />
-								<span>{{ ' ' + subnameParts(track).goal }}</span>
+								<span>{{ subnameParts(track).goal }}</span>
 							</template>
 							<span v-if="subnameParts(track).after">{{ ' · ' + subnameParts(track).after }}</span>
 						</template>
@@ -671,6 +671,7 @@ onMounted(() => {
    class plus the library's own pair, to outrank NcIconSvgWrapper's inline rule
    (.icon-vue.icon-vue--inline with its scope attribute, 0,3,0) */
 .goalIcon.goalIcon:global(.icon-vue.icon-vue--inline) {
+	margin-inline-end: 4px;
 	vertical-align: calc(0.35em - 6px);
 }
 </style>

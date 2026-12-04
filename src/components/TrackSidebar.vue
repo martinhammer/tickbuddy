@@ -8,7 +8,7 @@ import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwit
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
-import { MDI_ARCHIVE_OUTLINE, MDI_DELETE_OUTLINE, MDI_FORMAT_LIST_CHECKS, MDI_LINK_VARIANT, MDI_PENCIL_OUTLINE, MDI_TARGET } from '../icons.ts'
+import { MDI_ARCHIVE_OUTLINE, MDI_BULLSEYE_ARROW, MDI_DELETE_OUTLINE, MDI_FORMAT_LIST_CHECKS, MDI_LINK_VARIANT, MDI_PENCIL_OUTLINE } from '../icons.ts'
 import { trackSubname } from '../publicLinks.ts'
 import type { Track, TrackOption } from '../types.ts'
 import GoalTab from './GoalTab.vue'
@@ -314,7 +314,7 @@ async function finishWithKey(finish: () => void): Promise<void> {
 		</NcAppSidebarTab>
 		<NcAppSidebarTab id="goal" name="Goal" :order="2">
 			<template #icon>
-				<NcIconSvgWrapper :path="MDI_TARGET" :size="20" />
+				<NcIconSvgWrapper :path="MDI_BULLSEYE_ARROW" :size="20" />
 			</template>
 			<!-- Mounted each time the tab is shown, so it loads afresh and starts on its view -->
 			<GoalTab v-if="activeTab === 'goal'"

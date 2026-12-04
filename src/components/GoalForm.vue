@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
 import NcDateTimePickerNative from '@nextcloud/vue/components/NcDateTimePickerNative'
@@ -10,6 +10,9 @@ import { parseDateStr, toDateStr } from '../dates.ts'
 import {
 	type GoalDraft,
 	draftFrom,
+	draftMissing,
+	draftPeriod,
+	draftSentence,
 	goalSentence,
 	hasFinishedPeriod,
 	newGoalOptionLabel,
@@ -19,7 +22,7 @@ import {
 	shortDate,
 	startDateHint,
 } from '../goals.ts'
-import { MDI_TARGET } from '../icons.ts'
+import { MDI_BULLSEYE_ARROW } from '../icons.ts'
 import type { GoalAggregate, GoalComparison, GoalFields, GoalVersion, PeriodUnit, Track } from '../types.ts'
 
 // The New goal and Change goal form, in place of the Goal tab's view, as New
@@ -62,6 +65,7 @@ const changeKind = ref<'fix' | 'newFromPeriod'>('newFromPeriod')
 watch(() => props.track.id, () => {
 	draft.value = draftFrom(props.current, props.track)
 	since.value = props.today
+	checked.value = false
 })
 
 // --- Options for the selects ---
@@ -96,12 +100,16 @@ const comparison = selectModel(() => COMPARISONS, () => draft.value.comparison, 
 const aggregate = selectModel(() => AGGREGATES, () => draft.value.aggregate, (v) => { draft.value.aggregate = v })
 const unit = selectModel(() => units.value, () => draft.value.unit, (v) => {
 	draft.value.unit = v
-	// A day is always 1, and a count goal per day is 1 or 0
+	// A day is always 1 and, on a Number, an average (shown disabled, as
+	// Every); back on week or month the average stays chosen. A count goal per
+	// day is 1 or 0.
 	if (v === 'day') {
 		draft.value.count = '1'
+		draft.value.aggregate = 'average'
+		// The 1/0 select can't show anything else: an empty one waits for a choice
 		if (isCount.value) {
-			if (!['0', '1'].includes(draft.value.value.trim())) draft.value.value = '1'
-			if (!['0', '1'].includes(draft.value.value2.trim())) draft.value.value2 = '1'
+			if (!['0', '1'].includes(draft.value.value.trim())) draft.value.value = ''
+			if (!['0', '1'].includes(draft.value.value2.trim())) draft.value.value2 = ''
 		}
 	}
 })
@@ -129,11 +137,24 @@ const fromLabel = computed(() => isNumber.value && props.track.unit ? `From (${p
 
 // --- Checking and the sentence ---
 
+// Checked on Save, not as typed; after a failed Save every change re-checks
+// the whole form, so fixing one field (Period to month) can clear another's
+// message
 const read = computed(() => readDraft(draft.value, props.track))
-// While a field is invalid, the last valid goal shows greyed
-const lastValid = ref<GoalFields | null>(read.value.fields ?? props.current)
-watch(read, (r) => { if (r.fields) lastValid.value = r.fields })
-const sentence = computed(() => lastValid.value ? goalSentence(lastValid.value, props.track) : '')
+const checked = ref(false)
+const errors = computed(() => checked.value ? read.value.errors : {})
+const missing = computed(() => draftMissing(draft.value, props.track))
+// As typed, with a gap for an empty value
+const sentence = computed(() => draftSentence(draft.value, props.track))
+const period = computed(() => draftPeriod(draft.value))
+
+// Ids to focus the first wrong field by
+const ids = {
+	options: useId(),
+	value: useId(),
+	value2: useId(),
+	count: useId(),
+}
 
 // --- Start date (New goal) ---
 
@@ -148,20 +169,29 @@ const sinceError = computed(() => {
 	if (props.minSince && since.value < props.minSince) return `The start date can't be before ${shortDate(props.minSince)}, when the last goal ended`
 	return ''
 })
-const hint = computed(() => read.value.fields
-	? startDateHint(since.value, read.value.fields.period, props.today, props.firstDay)
+const hint = computed(() => period.value
+	? startDateHint(since.value, period.value, props.today, props.firstDay)
 	: '')
 
 // --- Change goal: fix, or a new goal from this period ---
 
 const offersNewFromPeriod = computed(() => props.current !== null && hasFinishedPeriod(props.current, props.today, props.firstDay))
-const newPeriod = computed(() => read.value.fields?.period ?? props.current?.period ?? { unit: 'week' as const, count: 1 })
+const newPeriod = computed(() => period.value ?? props.current?.period ?? { unit: 'week' as const, count: 1 })
 
-const canSave = computed(() => read.value.fields !== null && !props.saving && (isChange.value || sinceError.value === ''))
+// Waits only for the required fields, as New track's canAdd; out-of-range
+// values are Save's to report
+const canSave = computed(() => !missing.value && !props.saving && (isChange.value || sinceError.value === ''))
 
-function save(): void {
+async function save(): Promise<void> {
+	if (!canSave.value) return
+	checked.value = true
 	const fields = read.value.fields
-	if (!fields || !canSave.value) return
+	if (!fields) {
+		await nextTick()
+		const first = (['options', 'value', 'value2', 'count'] as const).find(field => read.value.errors[field])
+		if (first) document.getElementById(ids[first])?.focus()
+		return
+	}
 	if (!props.current) {
 		emit('save', { kind: 'new', fields, since: since.value })
 		return
@@ -187,7 +217,7 @@ function onFormEscape(event: KeyboardEvent): void {
 <template>
 	<form :class="$style.form" @submit.prevent="save" @keydown.esc="onFormEscape">
 		<h3 :class="$style.heading">
-			<NcIconSvgWrapper :path="MDI_TARGET" />
+			<NcIconSvgWrapper :path="MDI_BULLSEYE_ARROW" />
 			{{ isChange ? 'Change goal' : 'New goal' }}
 		</h3>
 
@@ -203,9 +233,10 @@ function onFormEscape(event: KeyboardEvent): void {
 					multiple
 					:close-on-select="false"
 					input-label="Options"
+					:input-id="ids.options"
 					:class="$style.select" />
-				<p v-if="read.errors.options" :class="$style.error">
-					{{ read.errors.options }}
+				<p v-if="errors.options" :class="$style.error">
+					{{ errors.options }}
 				</p>
 			</div>
 
@@ -216,11 +247,12 @@ function onFormEscape(event: KeyboardEvent): void {
 				input-label="Comparison"
 				:class="[$style.select, { [$style.full]: isBetween && !isNumber }]" />
 
-			<NcSelect v-if="isNumber && !isDaily"
+			<NcSelect v-if="isNumber"
 				v-model="aggregate"
 				:options="AGGREGATES"
 				:clearable="false"
 				:searchable="false"
+				:disabled="isDaily"
 				input-label="Aggregate"
 				:class="$style.select">
 				<template #option="option">
@@ -238,6 +270,7 @@ function onFormEscape(event: KeyboardEvent): void {
 					:clearable="false"
 					:searchable="false"
 					:input-label="isBetween ? 'From' : 'Times'"
+					:input-id="ids.value"
 					:class="$style.select" />
 				<NcSelect v-if="isBetween"
 					v-model="timesPerDay2"
@@ -245,33 +278,39 @@ function onFormEscape(event: KeyboardEvent): void {
 					:clearable="false"
 					:searchable="false"
 					input-label="To"
+					:input-id="ids.value2"
 					:class="$style.select" />
-				<p v-if="read.errors.value || read.errors.value2" :class="[$style.error, $style.full]">
-					{{ read.errors.value || read.errors.value2 }}
+				<p v-if="errors.value || errors.value2" :class="[$style.error, $style.full]">
+					{{ errors.value || errors.value2 }}
 				</p>
 			</template>
 			<template v-else>
-				<NcTextField v-model="draft.value"
+				<NcTextField :id="ids.value"
+					v-model="draft.value"
 					:label="isBetween ? fromLabel : valueLabel"
+					placeholder="Enter a number"
 					inputmode="decimal"
-					:error="!!read.errors.value"
-					:helper-text="read.errors.value ?? ''"
+					:error="!!errors.value"
+					:helper-text="errors.value ?? ''"
 					:class="[$style.number, { [$style.full]: isNumber && !isBetween }]" />
 				<NcTextField v-if="isBetween"
+					:id="ids.value2"
 					v-model="draft.value2"
 					:label="value2Label"
+					placeholder="Enter a number"
 					inputmode="decimal"
-					:error="!!read.errors.value2"
-					:helper-text="read.errors.value2 ?? ''"
+					:error="!!errors.value2"
+					:helper-text="errors.value2 ?? ''"
 					:class="$style.number" />
 			</template>
 
-			<NcTextField :model-value="isDaily ? '1' : draft.count"
+			<NcTextField :id="ids.count"
+				:model-value="isDaily ? '1' : draft.count"
 				label="Every"
 				inputmode="numeric"
 				:disabled="isDaily"
-				:error="!!read.errors.count"
-				:helper-text="read.errors.count ?? ''"
+				:error="!!errors.count"
+				:helper-text="errors.count ?? ''"
 				:class="$style.number"
 				@update:model-value="(value: string | number) => { draft.count = String(value) }" />
 			<NcSelect v-model="unit"
@@ -282,7 +321,7 @@ function onFormEscape(event: KeyboardEvent): void {
 				:class="$style.select" />
 		</div>
 
-		<p :class="[$style.sentence, { [$style.stale]: read.fields === null }]" aria-live="polite">
+		<p :class="$style.sentence" aria-live="polite">
 			{{ sentence }}
 		</p>
 
@@ -378,13 +417,31 @@ function onFormEscape(event: KeyboardEvent): void {
 	margin: 6px 0 0;
 }
 
+/* A disabled NcSelect only greys its text; NcInputField fades the whole
+   field (.input-field--disabled, 9.14.1). Aggregate on a day sits beside the
+   disabled Every, so it fades the same way. */
+.select:global(.nc-select.v-select.select.vs--disabled) {
+	opacity: 0.4;
+	filter: saturate(0.4);
+}
+
 .number {
 	min-width: 0;
 }
 
-/* Numbers end on the field's right edge, as the Number field on Today */
+/* Numbers end on the field's right edge, as the Number field on Today; the
+   placeholder too */
 .number :global(input) {
 	text-align: end;
+}
+
+/* NcInputField draws its error icon at the end but only pads for trailing
+   icons on success or a trailing button (hasTrailingIcon, 9.14.1), so a
+   right-aligned number would run under it: the same end padding as its own
+   .input-field--trailing-icon. Doubled to outrank the library's default
+   (.input-field with its scope attribute, 0,2,0). */
+.number.number:global(.input-field--error) {
+	--input-padding-end: calc(var(--default-clickable-area) - var(--default-grid-baseline));
 }
 
 .optionLines {
@@ -410,11 +467,6 @@ function onFormEscape(event: KeyboardEvent): void {
 .oldSentence {
 	background-color: var(--color-background-dark);
 	color: var(--color-text-maxcontrast);
-}
-
-/* While a field is invalid: the last valid goal, greyed */
-.stale {
-	opacity: 0.5;
 }
 
 .date {

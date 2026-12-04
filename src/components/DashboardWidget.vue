@@ -6,9 +6,9 @@ import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import { fetchStats, fetchTicks, fetchTracks } from '../api.ts'
 import { addDays, fmtDate, parseDateStr, todayStr, userLocale } from '../dates.ts'
-import { widgetGoalTitle, widgetTooltipLine } from '../goals.ts'
+import { widgetGoalText } from '../goals.ts'
 import { fillFor, getPrimaryColor, trackLevel, trackValueText } from '../heatmap.ts'
-import { MDI_TARGET } from '../icons.ts'
+import { MDI_BULLSEYE_ARROW } from '../icons.ts'
 import type { Tick, Track, TrackStats } from '../types.ts'
 
 // Material Design Icons "refresh", copied in to avoid a dependency for one icon.
@@ -106,8 +106,8 @@ interface Row {
 	// the requests): it shows no number, as "No ticks yet".
 	stats: TrackStats | undefined
 	todayOpen: boolean
-	/** A current goal: the target's title, its tooltip line, and whether it's needed today */
-	goal: { title: string, line: string, needed: boolean } | null
+	/** A current goal: its tooltip line, its aria-label words, and whether it's needed today */
+	goal: { line: string, label: string, needed: boolean } | null
 }
 
 // Cells carry their track and date (also as data attributes), so an editable
@@ -139,8 +139,7 @@ function goalOf(track: Track, trackStats: TrackStats | undefined): Row['goal'] {
 	const goalStats = trackStats?.goals?.find(g => g.versionId === version?.id)
 	if (!version || !goalStats) return null
 	return {
-		title: widgetGoalTitle(goalStats, version, track, today.value),
-		line: widgetTooltipLine(goalStats, version, track, today.value),
+		...widgetGoalText(goalStats, version, track, today.value),
 		needed: goalStats.state === 'neededToday',
 	}
 }
@@ -272,9 +271,10 @@ const tooltip = ref({
 	title: '',
 	lines: [] as string[],
 	swatch: '',
+	goal: false,
 })
 
-async function showTooltip(anchor: HTMLElement, content: { title?: string, lines: string[], swatch?: string }): Promise<void> {
+async function showTooltip(anchor: HTMLElement, content: { title?: string, lines: string[], swatch?: string, goal?: boolean }): Promise<void> {
 	const rootEl = root.value
 	if (!rootEl) return
 	const rootRect = rootEl.getBoundingClientRect()
@@ -292,6 +292,7 @@ async function showTooltip(anchor: HTMLElement, content: { title?: string, lines
 		title: content.title ?? '',
 		lines: content.lines,
 		swatch: content.swatch ?? '',
+		goal: content.goal ?? false,
 	}
 	await nextTick()
 	const box = tooltipEl.value
@@ -316,18 +317,24 @@ function showCellTooltip(event: Event, row: Row, cell: Cell): void {
 	})
 }
 
-// Only for names the two-line clamp actually cuts off. The clamp is on the
-// inner text span; the tooltip anchors to the link around it.
+// With a goal, always: the name as the title (as a square's), then the target
+// and the goal's state.
+// Without one, only for names the two-line clamp actually cuts off. The clamp
+// is on the inner text span; the tooltip anchors to the link around it.
 function showNameTooltip(event: Event, row: Row): void {
 	const link = event.currentTarget as HTMLElement
+	if (row.goal) {
+		showTooltip(link, { title: row.track.name, lines: [row.goal.line], goal: true })
+		return
+	}
 	const text = link.firstElementChild as HTMLElement | null
 	if (text && (text.scrollHeight > text.clientHeight + 1 || text.scrollWidth > text.clientWidth + 1)) {
-		showTooltip(link, { lines: [row.track.name] })
+		showTooltip(link, { title: row.track.name, lines: [] })
 	}
 }
 
 function showNumTooltip(event: Event, row: Row): void {
-	showTooltip(event.currentTarget as HTMLElement, { lines: row.goal ? [numTooltip(row), row.goal.line] : [numTooltip(row)] })
+	showTooltip(event.currentTarget as HTMLElement, { lines: [numTooltip(row)] })
 }
 
 // --- Lifecycle ---
@@ -371,6 +378,7 @@ onBeforeUnmount(() => {
 				:style="{ paddingInlineEnd: `${4 + scrollbarWidth}px` }"
 				aria-hidden="true">
 				<span />
+				<span />
 				<span v-for="(head, i) in dayHeads"
 					:key="head.date"
 					:class="[$style.headDay, i === 0 && $style.headToday]">
@@ -386,21 +394,26 @@ onBeforeUnmount(() => {
 				<div v-for="row in rows" :key="row.track.id" :class="$style.row">
 					<a :href="analyticsUrl(row.track.id)"
 						:class="$style.name"
+						:aria-label="row.goal ? `${row.track.name}. ${row.goal.label}` : undefined"
 						@pointerenter="showNameTooltip($event, row)"
 						@pointerleave="hideTooltip"
 						@focus="showNameTooltip($event, row)"
-						@blur="hideTooltip"><span :class="$style.nameText">{{ row.track.name }}</span><span v-if="row.goal"
-							role="img"
-							:aria-label="row.goal.title"
-							:title="row.goal.title"
-							:class="[$style.goalTarget, row.goal.needed && $style.goalNeeded]"><NcIconSvgWrapper :path="MDI_TARGET" :size="14" /></span></a>
+						@blur="hideTooltip"><span :class="$style.nameText">{{ row.track.name }}</span><span aria-hidden="true"
+							:class="[$style.goalTarget, row.goal?.needed && $style.goalNeeded]"><NcIconSvgWrapper v-if="row.goal"
+								:path="MDI_BULLSEYE_ARROW"
+								:size="16"
+								inline /></span></a>
 					<span v-for="(cell, i) in row.cells"
 						:key="cell.date"
 						role="img"
 						:aria-label="cellLabel(row, cell)"
 						:data-track-id="cell.trackId"
 						:data-date="cell.date"
-						:class="[$style.square, i === 0 && $style.squareToday, i === 0 && row.todayOpen && $style.squareOpen]"
+						:class="[
+							$style.square,
+							i === 0 && $style.squareToday,
+							i === 0 && row.todayOpen && (row.goal?.needed ? $style.squareNeeded : $style.squareOpen),
+						]"
 						:style="{ background: cell.fill }"
 						@pointerenter="showCellTooltip($event, row, cell)"
 						@pointerleave="hideTooltip" />
@@ -412,7 +425,7 @@ onBeforeUnmount(() => {
 						@pointerenter="showNumTooltip($event, row)"
 						@pointerleave="hideTooltip">
 						<span aria-hidden="true">{{ numText(row) }}</span>
-						<span :class="$style.visuallyHidden">{{ row.goal ? `${numTooltip(row)}. ${row.goal.line}` : numTooltip(row) }}</span>
+						<span :class="$style.visuallyHidden">{{ numTooltip(row) }}</span>
 					</span>
 				</div>
 			</div>
@@ -463,11 +476,16 @@ onBeforeUnmount(() => {
 			</div>
 			<div v-for="(line, i) in tooltip.lines"
 				:key="i"
-				:class="tooltip.swatch && i === tooltip.lines.length - 1 && $style.tooltipBody">
+				:class="(tooltip.swatch && i === tooltip.lines.length - 1 || tooltip.goal) && $style.tooltipBody">
 				<span v-if="tooltip.swatch && i === tooltip.lines.length - 1"
 					:class="$style.tooltipSwatch"
 					:style="{ backgroundImage: `linear-gradient(${tooltip.swatch}, ${tooltip.swatch})` }" />
-				{{ line }}
+				<NcIconSvgWrapper v-if="tooltip.goal"
+					:path="MDI_BULLSEYE_ARROW"
+					:size="12"
+					inline
+					aria-hidden="true" />
+				<span>{{ line }}</span>
 			</div>
 		</div>
 	</div>
@@ -497,13 +515,14 @@ onBeforeUnmount(() => {
 	color: var(--color-text-maxcontrast);
 }
 
-/* Shared by the header and the rows. At 288px this leaves about 86px for names
-   (less while the rows show a classic scrollbar). */
+/* Shared by the header and the rows: name, goal target (empty without a goal),
+   seven days, the number. At 288px this leaves about 89px for names (less while
+   the rows show a classic scrollbar). */
 .headRow,
 .row {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) repeat(7, 18px) 36px;
-	column-gap: 4px;
+	grid-template-columns: minmax(0, 1fr) 18px repeat(7, 16px) 34px;
+	column-gap: 3px;
 	align-items: center;
 	padding-inline: 4px;
 }
@@ -579,32 +598,39 @@ onBeforeUnmount(() => {
 	height: 38px;
 }
 
-/* The hover box, styled like Nextcloud's own dashboard items. It reaches into
-   the row's start padding so the text stays aligned with the range label. */
+/* The hover box, styled like Nextcloud's own dashboard items, over the name
+   and target columns, without a hover background: a pointer, the tooltip, and
+   core's link focus ring (apps.scss, `a:focus-visible`), drawn inside so the
+   scrolling rows don't clip it. It reaches into the row's start padding so the
+   text stays aligned with the range label. */
 .name {
+	grid-column: span 2;
 	display: flex;
 	align-items: center;
+	column-gap: 3px;
 	align-self: stretch;
 	min-width: 0;
 	margin-block: 2px;
 	margin-inline-start: -4px;
-	padding-inline: 4px;
+	padding-inline-start: 4px;
 	border-radius: var(--border-radius-large);
 	color: var(--color-main-text);
 	text-decoration: none;
 }
 
-.name:hover,
 .name:focus-visible {
-	background-color: var(--color-background-hover);
+	outline: 2px solid var(--color-main-text);
+	outline-offset: -2px;
 }
 
-/* After the name, outside its clamp, so it shows on a cut name too: grey, the
-   theme colour when the goal is needed today */
+/* The target column, outside the name's clamp, so it shows on a cut name too:
+   grey, the theme colour when the goal is needed today. 18px wide, the 16px
+   icon at its start. */
 .goalTarget {
 	flex: none;
 	display: inline-flex;
-	margin-inline-start: 4px;
+	justify-content: flex-start;
+	width: 18px;
 	color: var(--color-text-maxcontrast);
 }
 
@@ -615,6 +641,9 @@ onBeforeUnmount(() => {
 /* The two-line clamp lives here, not on .name: padding on the clamped box
    would show a sliver of a third line. */
 .nameText {
+	/* Fills its column, so a short name never breaks ("Coffe/e") */
+	flex: 1 1 auto;
+	min-width: 0;
 	display: -webkit-box;
 	-webkit-line-clamp: 2;
 	line-clamp: 2;
@@ -627,8 +656,8 @@ onBeforeUnmount(() => {
 
 .square {
 	justify-self: center;
-	width: 18px;
-	height: 18px;
+	width: 16px;
+	height: 16px;
 	border-radius: 3px;
 }
 
@@ -640,6 +669,12 @@ onBeforeUnmount(() => {
 
 .squareOpen {
 	outline-style: dashed;
+}
+
+/* Today still open while the goal needs it: solid, full colour, 2px */
+.squareNeeded {
+	outline: 2px solid var(--color-primary-element);
+	outline-offset: -2px;
 }
 
 .num {
@@ -733,6 +768,11 @@ onBeforeUnmount(() => {
 .tooltipTitle {
 	font-weight: bold;
 	margin-bottom: 6px;
+}
+
+/* A name tooltip without a goal is the title alone */
+.tooltipTitle:last-child {
+	margin-bottom: 0;
 }
 
 .tooltipBody {

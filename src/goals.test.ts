@@ -3,10 +3,12 @@ import {
 	daysBetween,
 	deleteVersionText,
 	draftFrom,
+	draftMissing,
+	draftSentence,
 	endGoalText,
 	goalLineParts,
 	goalLineText,
-	goalRunTitle,
+	goalRunTooltip,
 	goalSentence,
 	goalStreakText,
 	hasFinishedPeriod,
@@ -14,6 +16,7 @@ import {
 	newGoalOptionLabel,
 	newGoalOptionText,
 	periodOf,
+	periodsMetSince,
 	periodSpan,
 	progressText,
 	readDraft,
@@ -24,8 +27,7 @@ import {
 	versionDatesText,
 	versionResultText,
 	weekStartOf,
-	widgetGoalTitle,
-	widgetTooltipLine,
+	widgetGoalText,
 } from './goals.ts'
 import type { GoalFields, GoalPeriod, GoalStats, GoalVersion, Run, Track } from './types.ts'
 
@@ -136,8 +138,39 @@ describe('periods in words', () => {
 		expect(goalStreakText(run(false, 1), WEEK)).toBe('1-week goal break')
 		expect(goalStreakText(run(true, 3), { unit: 'week', count: 2 })).toBe('6-week goal streak')
 		expect(goalStreakText(null, WEEK)).toBe('')
-		expect(goalRunTitle(run(true, 6), WEEK)).toBe('6 weeks')
-		expect(goalRunTitle(run(false, 1), WEEK)).toBe('Goal break: 1 week')
+	})
+})
+
+describe('Analytics\' goal tooltips', () => {
+	const fmt = (ds: string) => ds
+	const streak: Run = { isStreak: true, length: 3, from: '2026-11-09', to: '2026-11-29' }
+
+	it('says since when, and that the open period isn\'t met yet', () => {
+		expect(goalRunTooltip(stats({ current: streak }), WEEK, fmt)).toEqual(['Since 2026-11-09', 'Up to last week, this week not met yet'])
+		expect(goalRunTooltip(stats({ current: streak, period: { from: '2026-12-01', to: '2026-12-31' } }), { unit: 'month', count: 1 }, fmt))
+			.toEqual(['Since 2026-11-09', 'Up to last month, this month not met yet'])
+		expect(goalRunTooltip(stats({ current: { ...streak, to: '2026-12-02' }, period: { from: '2026-12-03', to: '2026-12-03' } }), { unit: 'day', count: 1 }, fmt))
+			.toEqual(['Since 2026-11-09', 'Up to yesterday, today not met yet'])
+		expect(goalRunTooltip(stats({ current: streak, period: { from: '2026-11-30', to: '2026-12-13' } }), { unit: 'week', count: 2 }, fmt))
+			.toEqual(['Since 2026-11-09', 'Up to the last 2 weeks, these 2 weeks not met yet'])
+	})
+
+	it('has one line once the open period is met, and for a goal break', () => {
+		expect(goalRunTooltip(stats({ state: 'met', current: { ...streak, to: '2026-12-06' } }), WEEK, fmt)).toEqual(['Since 2026-11-09'])
+		expect(goalRunTooltip(stats({ current: { ...streak, isStreak: false } }), WEEK, fmt)).toEqual(['Since 2026-11-09'])
+		expect(goalRunTooltip(stats({ current: null }), WEEK, fmt)).toEqual([])
+	})
+
+	it('counts periods met from the first period of the earliest version with the current period', () => {
+		const current = version({ id: 50, since: '2026-11-04' })
+		const versions = [
+			version({ id: 30, since: '2026-06-03', until: '2026-09-01' }),
+			version({ id: 40, since: '2026-09-01', until: '2026-11-04', period: { unit: 'month', count: 1 } }),
+			current,
+		]
+		// Wed 3 Jun counts from Mon 1 Jun
+		expect(periodsMetSince(versions, current, MONDAY)).toBe('2026-06-01')
+		expect(periodsMetSince([current], current, MONDAY)).toBe('2026-11-02')
 	})
 })
 
@@ -203,23 +236,22 @@ describe('the widget', () => {
 	const today = '2026-12-05'
 
 	it.each([
-		[stats({ state: 'neededToday' }), goal(), yesNo, 'Needed today'],
-		[stats({ state: 'met' }), goal(), yesNo, 'Goal: met this week'],
-		[stats({ progress: 13, remaining: 2 }), goal({ comparison: 'atMost', value: 15 }), counter, 'Goal: 2 left this week'],
-		[stats({ progress: 2, remaining: 1 }), goal(), yesNo, 'Goal: 1 more by Sunday'],
-		[stats({ state: 'cantBeMet' }), goal(), yesNo, 'Goal: can\'t be met this week'],
-		[stats({ state: 'atLimit', progress: 15 }), goal({ comparison: 'atMost', value: 15 }), counter, 'Goal: at the limit this week'],
-		[stats({ state: 'overLimit', progress: 16 }), goal({ comparison: 'atMost', value: 15 }), counter, 'Goal: 1 over the limit this week'],
-		[stats({ state: 'noEntries', progress: null }), goal({ aggregate: 'average' }), kg, 'Goal: no entries yet this week'],
-		[stats({ state: 'inProgress', progress: 71.4 }), goal({ aggregate: 'average' }), kg, 'Goal: 71.4 kg on average this week'],
-	])('title %#: %s', (s, fields, track, expected) => {
-		expect(widgetGoalTitle(s, fields, track, today, L)).toBe(expected)
+		[stats({ state: 'neededToday' }), goal(), yesNo, 'needed today'],
+		[stats({ state: 'met' }), goal(), yesNo, 'met this week'],
+		[stats({ progress: 13, remaining: 2 }), goal({ comparison: 'atMost', value: 15 }), counter, '2 left this week'],
+		[stats({ progress: 2, remaining: 1 }), goal(), yesNo, '1 more by Sunday'],
+		[stats({ state: 'cantBeMet' }), goal(), yesNo, 'can\'t be met this week'],
+		[stats({ state: 'atLimit', progress: 15 }), goal({ comparison: 'atMost', value: 15 }), counter, 'at the limit this week'],
+		[stats({ state: 'overLimit', progress: 16 }), goal({ comparison: 'atMost', value: 15 }), counter, '1 over the limit this week'],
+		[stats({ state: 'noEntries', progress: null }), goal({ aggregate: 'average' }), kg, 'no entries yet this week'],
+		[stats({ state: 'inProgress', progress: 71.4 }), goal({ aggregate: 'average' }), kg, '71.4 kg on average this week'],
+	])('state %#: %s', (s, fields, track, expected) => {
+		expect(widgetGoalText(s, fields, track, today, L)).toEqual({
+			line: expected.charAt(0).toUpperCase() + expected.slice(1),
+			label: `Goal: ${expected}`,
+		})
 	})
 
-	it('tooltip line', () => {
-		expect(widgetTooltipLine(stats({ state: 'neededToday' }), goal(), yesNo, today, L)).toBe('◎ 1 of 3 this week · Needed today')
-		expect(widgetTooltipLine(stats({ state: 'met', progress: 3 }), goal(), yesNo, today, L)).toBe('◎ Met this week')
-	})
 })
 
 describe('dates and periods', () => {
@@ -316,9 +348,9 @@ describe('the Goal tab', () => {
 })
 
 describe('the form', () => {
-	it('starts at least 3 times every week, or 1 for other types', () => {
-		expect(draftFrom(null, yesNo)).toMatchObject({ comparison: 'atLeast', value: '3', unit: 'week', count: '1', aggregate: 'sum', options: [] })
-		expect(draftFrom(null, counter).value).toBe('1')
+	it('starts at least, every 1 week, with the values empty', () => {
+		expect(draftFrom(null, yesNo)).toEqual({ comparison: 'atLeast', value: '', value2: '', unit: 'week', count: '1', aggregate: 'sum', options: [] })
+		expect(draftFrom(null, kg)).toMatchObject({ value: '', aggregate: 'sum' })
 		expect(draftFrom(goal({ comparison: 'between', value: 70, value2: 72.5, aggregate: 'average' }), kg, 'de-DE')).toMatchObject({ value: '70', value2: '72,5', aggregate: 'average' })
 	})
 
@@ -327,7 +359,7 @@ describe('the form', () => {
 		expect(errors).toEqual({})
 		expect(fields).toEqual(goal({ value: 5, options: [3, 4, 5] }))
 		expect(readDraft({ ...draftFrom(null, kg), value: '7', unit: 'day' }, kg, L).fields?.aggregate).toBe('average')
-		expect(readDraft({ ...draftFrom(null, counter), unit: 'day', count: 'x' }, counter, L).fields?.period).toEqual({ unit: 'day', count: 1 })
+		expect(readDraft({ ...draftFrom(null, counter), value: '3', unit: 'day', count: 'x' }, counter, L).fields?.period).toEqual({ unit: 'day', count: 1 })
 	})
 
 	it.each([
@@ -345,13 +377,39 @@ describe('the form', () => {
 		[kg, { value: '3000000' }, 'value', 'Numbers must be between -2147483.647 and 2147483.647'],
 		[mood, { options: [] }, 'options', 'Choice goals need at least one option'],
 	] as [Track, Partial<ReturnType<typeof draftFrom>>, string, string][])('refuses %#', (track, change, field, message) => {
-		const { fields, errors } = readDraft({ ...draftFrom(null, track), options: track.type === 'choice' ? [1] : [], ...change }, track, L)
+		const { fields, errors } = readDraft({ ...draftFrom(null, track), value: '3', options: track.type === 'choice' ? [1] : [], ...change }, track, L)
 		expect(fields).toBeNull()
 		expect(errors).toEqual({ [field]: message })
 	})
 
 	it('a Number may aim at or below 0 when the track allows it', () => {
 		expect(readDraft({ ...draftFrom(null, kg), value: '-5' }, { ...kg, allowNegative: true }, L).fields?.value).toBe(-5)
+	})
+
+	it.each([
+		[yesNo, {}, 'At least … times per week'],
+		[yesNo, { value: '8' }, 'At least 8 times per week'],
+		[yesNo, { value: '1' }, 'At least 1 time per week'],
+		[counter, { comparison: 'atMost', value: '0' }, '0 per week'],
+		[kg, { comparison: 'between', aggregate: 'average' }, 'Between … and … kg on average per week'],
+		[kg, { comparison: 'between', value: '70', value2: '72.5', aggregate: 'average' }, 'Between 70.0 and 72.5 kg on average per week'],
+		[kg, { value: 'ten' }, 'At least ten kg in total per week'],
+		[yesNo, { value: '3', count: '' }, 'At least 3 times per … weeks'],
+		[yesNo, { value: '3', count: '2' }, 'At least 3 times per 2 weeks'],
+		[yesNo, { value: '1', unit: 'day', count: '' }, 'At least 1 time per day'],
+		[mood, { value: '2', options: [5, 3] }, 'At least 2 times "OK" or "Great" per week'],
+	] as [Track, Partial<ReturnType<typeof draftFrom>>, string][])('sentence as typed %#', (track, change, expected) => {
+		expect(draftSentence({ ...draftFrom(null, track), ...change }, track, L)).toBe(expected)
+	})
+
+	it('waits for the required fields', () => {
+		expect(draftMissing(draftFrom(null, yesNo), yesNo)).toBe(true)
+		expect(draftMissing({ ...draftFrom(null, yesNo), value: '8' }, yesNo)).toBe(false)
+		expect(draftMissing({ ...draftFrom(null, counter), comparison: 'between', value: '2' }, counter)).toBe(true)
+		expect(draftMissing({ ...draftFrom(null, mood), value: '2' }, mood)).toBe(true)
+		expect(draftMissing({ ...draftFrom(null, mood), value: '2', options: [1] }, mood)).toBe(false)
+		// Every isn't required: Save reports it
+		expect(draftMissing({ ...draftFrom(null, yesNo), value: '2', count: '' }, yesNo)).toBe(false)
 	})
 
 	it('tells an unchanged goal', () => {

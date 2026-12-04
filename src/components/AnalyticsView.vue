@@ -21,13 +21,13 @@ import {
 	Tooltip,
 } from 'chart.js'
 import zoomPlugin from 'chartjs-plugin-zoom'
-import { fetchStats, fetchTicks, fetchTracks } from '../api.ts'
+import { fetchGoals, fetchStats, fetchTicks, fetchTracks } from '../api.ts'
 import { fmtDate, fmtWeekLabel, parseDateStr, toDateStr, userLocale, weekStartOf } from '../dates.ts'
-import { goalRunLength, goalRunTitle, goalSentence, metCardLabel } from '../goals.ts'
-import { MDI_TARGET } from '../icons.ts'
+import { goalRunLength, goalRunTooltip, goalSentence, metCardLabel, periodsMetSince, shortDate } from '../goals.ts'
+import { MDI_BULLSEYE_ARROW } from '../icons.ts'
 import { EMPTY_FILL, LEVEL_ALPHA, choiceLabel, fillFor, getPrimaryColor, hexToRgba, numberText, trackLevel, trackValueText } from '../heatmap.ts'
 import { loadPreferences, showPrivate } from '../preferences.ts'
-import type { Tick, Track, TrackStats } from '../types.ts'
+import type { Goal, Tick, Track, TrackStats } from '../types.ts'
 import { useToday } from '../useToday.ts'
 
 ChartJS.register(CategoryScale, LinearScale, RadialLinearScale, PointElement, LineElement, ArcElement, Filler, Legend, SubTitle, Tooltip, zoomPlugin)
@@ -247,6 +247,8 @@ function hideStatTooltip() {
 // --- Goal cards ---
 // Shown while the track has a current goal (an archived track's too, as of its
 // archive day); the counts cover every version with the current period
+// The goal with every version, for where "Weeks met" counts from
+const trackGoal = ref<Goal | null>(null)
 const goalCards = computed(() => {
 	const track = allTracks.value.find(t => t.id === selectedTrack.value?.id)
 	const version = track?.goal
@@ -254,12 +256,14 @@ const goalCards = computed(() => {
 	if (!track || !version || !goalStats) return null
 	const current = goalStats.current
 	const longest = goalStats.longestStreak
+	const versions = trackGoal.value?.id === version.goalId ? trackGoal.value.versions : [version]
 	return {
-		sentence: goalSentence(version, track),
+		sentence: `${goalSentence(version, track)} · since ${shortDate(version.since)}`,
 		metLabel: metCardLabel(version.period),
 		met: `${goalStats.periodsMet} of ${goalStats.periodsEvaluated}`,
+		metTitle: `Since ${fmtDate(periodsMetSince(versions, version, localeFirstDay))}`,
 		current: current?.isStreak ? goalRunLength(current, version.period) : 0,
-		currentTitle: goalRunTitle(current, version.period),
+		currentTitle: goalRunTooltip(goalStats, version.period),
 		longest: longest ? goalRunLength(longest, version.period) : 0,
 		longestTitle: longest ? formatStreakRange(longest.from, longest.to) : '',
 	}
@@ -838,7 +842,11 @@ async function loadTicks(mode: 'show' | 'quiet' = 'show') {
 	try {
 		// The stats say where the track's history starts, so its ticks are read
 		// from there to today, one track only. No first tick: nothing to read.
-		const [entry] = await fetchStats(today.value, { trackId: track.id, includeRuns: true })
+		const hasGoal = allTracks.value.find(t => t.id === track.id)?.goal != null
+		const [[entry], goals] = await Promise.all([
+			fetchStats(today.value, { trackId: track.id, includeRuns: true }),
+			hasGoal ? fetchGoals(track.id) : Promise.resolve([] as Goal[]),
+		])
 		// The selection changed meanwhile: its own load has the last word.
 		if (seq !== loadSeq) return
 		const firstTick = entry?.firstTick ?? null
@@ -847,6 +855,7 @@ async function loadTicks(mode: 'show' | 'quiet' = 'show') {
 		// Together, so one track's tiles never sit beside another's charts
 		allTicks.value = ticks
 		trackStats.value = entry ?? null
+		trackGoal.value = goals[0] ?? null
 		loadError.value = null
 		loaded()
 	} catch {
@@ -894,13 +903,6 @@ onMounted(start)
 				:clearable="false"
 				input-label="Track"
 				:class="$style.trackSelect" />
-			<span v-if="goalCards" :class="$style.goalSentence">
-				<NcIconSvgWrapper :path="MDI_TARGET"
-					:size="16"
-					inline
-					:class="$style.goalIcon" />
-				{{ goalCards.sentence }}
-			</span>
 		</div>
 
 		<NcEmptyContent v-if="selectedTrack && !loading && loadError === 'track'"
@@ -1011,9 +1013,24 @@ onMounted(start)
 					</div>
 				</div>
 
-				<!-- Goal: periods met, current and longest goal streak -->
+				<!-- Goal: a heading as the charts', the sentence, then the three cards -->
+				<template v-if="goalCards">
+					<h3 :class="$style.chartHeading">
+						Goal
+					</h3>
+					<p :class="[$style.chartHint, $style.goalHint]">
+						<NcIconSvgWrapper :path="MDI_BULLSEYE_ARROW"
+							:size="14"
+							inline
+							:class="$style.goalIcon" />
+						<span>{{ goalCards.sentence }}</span>
+					</p>
+				</template>
 				<div v-if="goalCards" ref="goalsRow" :class="$style.statsRow">
-					<div :class="[$style.statCard, $style.goalCard]">
+					<div :class="$style.statCard"
+						@pointerenter="showStatTooltip('goals', goalCards.metTitle, $event)"
+						@pointermove="showStatTooltip('goals', goalCards.metTitle, $event)"
+						@pointerleave="hideStatTooltip">
 						<div :class="$style.statValue">
 							{{ goalCards.met }}
 						</div>
@@ -1021,7 +1038,7 @@ onMounted(start)
 							{{ goalCards.metLabel }}
 						</div>
 					</div>
-					<div :class="[$style.statCard, $style.goalCard]"
+					<div :class="$style.statCard"
 						@pointerenter="showStatTooltip('goals', goalCards.currentTitle, $event)"
 						@pointermove="showStatTooltip('goals', goalCards.currentTitle, $event)"
 						@pointerleave="hideStatTooltip">
@@ -1032,7 +1049,7 @@ onMounted(start)
 							Current goal streak
 						</div>
 					</div>
-					<div :class="[$style.statCard, $style.goalCard]"
+					<div :class="$style.statCard"
 						@pointerenter="showStatTooltip('goals', goalCards.longestTitle, $event)"
 						@pointermove="showStatTooltip('goals', goalCards.longestTitle, $event)"
 						@pointerleave="hideStatTooltip">
@@ -1236,12 +1253,9 @@ onMounted(start)
 	max-width: 300px;
 }
 
-/* The goal's sentence beside the picker, on the field's baseline */
-.goalSentence {
-	min-width: 0;
-	margin-inline-start: 12px;
-	padding-block-end: 8px;
-	color: var(--color-text-maxcontrast);
+/* The goal's sentence under its heading: chartHint's size and colour, not italic */
+.chartHint.goalHint {
+	font-style: normal;
 }
 
 /* Centred on the capitals: their centre is about 0.35em above the baseline,
@@ -1251,12 +1265,7 @@ onMounted(start)
    (.icon-vue.icon-vue--inline with its scope attribute, 0,3,0) */
 .goalIcon.goalIcon:global(.icon-vue.icon-vue--inline) {
 	margin-inline-end: 4px;
-	vertical-align: calc(0.35em - 8px);
-}
-
-/* The goal row's borders, tinted with the theme colour (doubled to come after .statCard) */
-.statCard.goalCard {
-	border-color: color-mix(in srgb, var(--color-primary-element) 45%, var(--color-border));
+	vertical-align: calc(0.35em - 7px);
 }
 
 /* Under the picker, lined up with it */

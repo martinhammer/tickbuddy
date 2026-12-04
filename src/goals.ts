@@ -1,4 +1,4 @@
-import { addDays, parseDateStr, userLocale, weekStartOf } from './dates.ts'
+import { addDays, fmtDate, parseDateStr, userLocale, weekStartOf } from './dates.ts'
 import { decimalsOf, formatNumber, parseNumber, toMilli } from './numberValue.ts'
 import type {
 	GoalAggregate,
@@ -199,16 +199,50 @@ export function goalStreakText(run: Run | null, period: GoalPeriod): string {
 }
 
 /**
- * Analytics' "Current goal streak" tooltip: "6 weeks", "Goal break: 1 week".
+ * The period before the open one: "yesterday", "last week", "last month",
+ * "the last 2 weeks".
  *
- * @param run a goal streak or break, null without one
  * @param period the goal's period
  */
-export function goalRunTitle(run: Run | null, period: GoalPeriod): string {
-	if (!run) return ''
-	const length = goalRunLength(run, period)
-	const words = `${length} ${periodWord(period.unit, length !== 1)}`
-	return run.isStreak ? words : `Goal break: ${words}`
+export function previousSpan(period: GoalPeriod): string {
+	if (period.unit === 'day') return 'yesterday'
+	return period.count === 1 ? `last ${period.unit}` : `the last ${period.count} ${period.unit}s`
+}
+
+/**
+ * Analytics' "Current goal streak" tooltip: "Since <first day of its first
+ * period>", and, for a goal streak that runs up to the previous period because
+ * the open one isn't met yet, "Up to last week, this week not met yet".
+ *
+ * @param stats the goal's entry in the stats
+ * @param period the current version's period
+ * @param fmt how a date is written; the tooltips' `fmtDate` unless testing
+ */
+export function goalRunTooltip(stats: GoalStats, period: GoalPeriod, fmt: (ds: string) => string = fmtDate): string[] {
+	const run = stats.current
+	if (!run) return []
+	const lines = [`Since ${fmt(run.from)}`]
+	if (run.isStreak && stats.state !== 'met' && stats.period !== null && run.to < stats.period.from) {
+		lines.push(`Up to ${previousSpan(period)}, ${periodSpan(period)} not met yet`)
+	}
+	return lines
+}
+
+/**
+ * The first day "Weeks met" counts from: the first period of the earliest
+ * version with the current version's period (unit and count), as the server's
+ * counts cover every such version. A version set on Wed 3 Jun counts from Mon
+ * 1 Jun.
+ *
+ * @param versions the goal's versions
+ * @param current the current version
+ * @param firstDay 0 (Sunday) to 6, getFirstDay()
+ */
+export function periodsMetSince(versions: GoalVersion[], current: GoalVersion, firstDay: number): string {
+	const earliest = versions
+		.filter(v => v.period.unit === current.period.unit && v.period.count === current.period.count)
+		.reduce((first, v) => v.since < first.since ? v : first, current)
+	return periodOf(earliest.since, earliest.period, earliest.since, firstDay).from
 }
 
 // --- The sentence ---
@@ -236,6 +270,9 @@ function optionsText(places: number[], track: Track): string {
 	return `${labels.slice(0, -1).join(', ')} or ${labels[labels.length - 1]}`
 }
 
+/** A value in the sentence: as shown, and as a number when it is one */
+interface SentenceValue { text: string, number: number | null }
+
 /**
  * The goal in one sentence, the same on every screen: comparison, value,
  * "times" or the unit, options, aggregate, per period. "At least 3 times per
@@ -248,22 +285,44 @@ function optionsText(places: number[], track: Track): string {
  * @param locale a BCP 47 tag
  */
 export function goalSentence(fields: GoalFields, track: Track, locale: string = userLocale): string {
-	const value = goalValueText(fields.value, track, locale)
-	const amount = fields.comparison === 'between' && fields.value2 !== null
-		? `Between ${value} and ${goalValueText(fields.value2, track, locale)}`
+	const shown = (value: number): SentenceValue => ({ text: goalValueText(value, track, locale), number: value })
+	return sentenceOf({
+		comparison: fields.comparison,
+		value: shown(fields.value),
+		value2: fields.value2 === null ? null : shown(fields.value2),
+		aggregate: fields.aggregate,
+		unit: fields.period.unit,
+		per: perPeriod(fields.period),
+		options: fields.options,
+	}, track)
+}
+
+// Shared by the stored goal's sentence and the form's, which may hold gaps
+function sentenceOf(goal: {
+	comparison: GoalComparison
+	value: SentenceValue
+	value2: SentenceValue | null
+	aggregate: GoalAggregate | null
+	unit: PeriodUnit
+	per: string
+	options: number[] | null
+}, track: Track): string {
+	const value = goal.value.text
+	const amount = goal.comparison === 'between' && goal.value2 !== null
+		? `Between ${value} and ${goal.value2.text}`
 		// 0 drops the comparison: "at most 0 times" reads as "0 times"
-		: fields.value === 0 && fields.comparison !== 'atLeast'
+		: goal.value.number === 0 && goal.comparison !== 'atLeast'
 			? value
-			: `${COMPARISON_WORDS[fields.comparison]} ${value}`
+			: `${COMPARISON_WORDS[goal.comparison]} ${value}`
 	const parts = [amount]
 	if (isCount(track)) {
-		parts.push(fields.comparison !== 'between' && fields.value === 1 ? 'time' : 'times')
-		if (track.type === 'choice' && fields.options && fields.options.length > 0) parts.push(optionsText(fields.options, track))
+		parts.push(goal.comparison !== 'between' && goal.value.number === 1 ? 'time' : 'times')
+		if (track.type === 'choice' && goal.options && goal.options.length > 0) parts.push(optionsText(goal.options, track))
 	} else if (track.type === 'number') {
 		if (track.unit) parts.push(track.unit)
-		if (fields.period.unit !== 'day' && fields.aggregate) parts.push(fields.aggregate === 'sum' ? 'in total' : 'on average')
+		if (goal.unit !== 'day' && goal.aggregate) parts.push(goal.aggregate === 'sum' ? 'in total' : 'on average')
 	}
-	parts.push(perPeriod(fields.period))
+	parts.push(goal.per)
 	return parts.join(' ')
 }
 
@@ -412,9 +471,10 @@ export function goalLineText(parts: GoalLineParts): string {
 }
 
 /**
- * The widget target's title: "Needed today", or "Goal: " and the state as it
- * stands alone ("Goal: met this week", "Goal: 2 left this week", "Goal: 1
- * more by Sunday", "Goal: 71.4 kg on average this week").
+ * The widget's goal state as it stands alone: `line` for the name's tooltip,
+ * after the target ("Needed today", "Met this week", "2 left this week", "1
+ * more by Sunday", "71.4 kg on average this week"), and `label` in words for
+ * the link's aria-label ("Goal: needed today").
  *
  * @param stats the goal's entry in the stats
  * @param version the goal version
@@ -422,8 +482,16 @@ export function goalLineText(parts: GoalLineParts): string {
  * @param today the local date as YYYY-MM-DD
  * @param locale a BCP 47 tag; the user's locale unless testing
  */
-export function widgetGoalTitle(stats: GoalStats, version: GoalFields, track: Track, today: string, locale: string = userLocale): string {
-	if (stats.state === 'neededToday') return 'Needed today'
+export function widgetGoalText(stats: GoalStats, version: GoalFields, track: Track, today: string, locale: string = userLocale): { line: string, label: string } {
+	const text = widgetGoalState(stats, version, track, today, locale)
+	return text === ''
+		? { line: 'Goal', label: 'Goal' }
+		: { line: capitalise(text), label: `Goal: ${text}` }
+}
+
+// The state alone, lower case first: "needed today", "2 left this week"
+function widgetGoalState(stats: GoalStats, version: GoalFields, track: Track, today: string, locale: string): string {
+	if (stats.state === 'neededToday') return 'needed today'
 	const span = periodSpan(version.period)
 	let text: string
 	switch (stats.state) {
@@ -442,22 +510,7 @@ export function widgetGoalTitle(stats: GoalStats, version: GoalFields, track: Tr
 	default:
 		text = lowerFirst(stateText(stats, version, track, today, locale))
 	}
-	return text === '' ? 'Goal' : `Goal: ${text}`
-}
-
-/**
- * The widget number's second tooltip line: "◎ 1 of 3 this week · Needed
- * today" (progress and state as on Today, without the sentence or goal streak).
- *
- * @param stats the goal's entry in the stats
- * @param version the goal version
- * @param track the goal's track
- * @param today the local date as YYYY-MM-DD
- * @param locale a BCP 47 tag; the user's locale unless testing
- */
-export function widgetTooltipLine(stats: GoalStats, version: GoalFields, track: Track, today: string, locale: string = userLocale): string {
-	const parts = [progressText(stats, version, track, locale), stateText(stats, version, track, today, locale)].filter(p => p !== '')
-	return `◎ ${parts.join(' · ')}`
+	return text
 }
 
 // --- The Goal tab ---
@@ -665,8 +718,73 @@ export interface GoalDraft {
 
 export type GoalDraftField = 'value' | 'value2' | 'count' | 'options'
 
+/** Where the form's sentence has an empty value */
+export const SENTENCE_GAP = '…'
+
 /**
- * The form's starting values: from a version, else At least 1 (3 days) every week.
+ * The form's sentence, as typed: out-of-range values as they are ("At least 8
+ * times per week"), a gap for an empty one ("At least … times per week",
+ * "Between … and … kg on average per week"), text that isn't a number as typed.
+ *
+ * @param draft the form's fields as typed
+ * @param track the goal's track
+ * @param locale a BCP 47 tag; the user's locale unless testing
+ */
+export function draftSentence(draft: GoalDraft, track: Track, locale: string = userLocale): string {
+	const typed = (text: string): SentenceValue => {
+		const trimmed = text.trim()
+		if (trimmed === '') return { text: SENTENCE_GAP, number: null }
+		const number = track.type === 'number'
+			? parseNumber(trimmed, locale)
+			: /^\d+$/.test(trimmed) ? Number(trimmed) : null
+		return typeof number === 'number'
+			? { text: goalValueText(number, track, locale), number }
+			: { text: trimmed, number: null }
+	}
+	const count = draft.count.trim()
+	let per: string
+	if (draft.unit === 'day') per = perPeriod({ unit: 'day', count: 1 })
+	else if (/^\d+$/.test(count)) per = perPeriod({ unit: draft.unit, count: Number(count) })
+	else per = `per ${count === '' ? SENTENCE_GAP : count} ${draft.unit}s`
+	return sentenceOf({
+		comparison: draft.comparison,
+		value: typed(draft.value),
+		value2: draft.comparison === 'between' ? typed(draft.value2) : null,
+		aggregate: track.type === 'number' ? draft.aggregate : null,
+		unit: draft.unit,
+		per,
+		options: track.type === 'choice' ? [...draft.options].sort((a, b) => a - b) : null,
+	}, track)
+}
+
+/**
+ * Whether a field the goal needs is still empty: Times or Value, From and To
+ * for between, an option on a Choice. Save waits for them, as New track waits
+ * for a name; anything else is checked on Save (`readDraft`).
+ *
+ * @param draft the form's fields as typed
+ * @param track the goal's track
+ */
+export function draftMissing(draft: GoalDraft, track: Track): boolean {
+	return draft.value.trim() === ''
+		|| (draft.comparison === 'between' && draft.value2.trim() === '')
+		|| (track.type === 'choice' && draft.options.length === 0)
+}
+
+/**
+ * The form's period while its Every is valid, for the hints; null otherwise.
+ *
+ * @param draft the form's fields as typed
+ */
+export function draftPeriod(draft: GoalDraft): GoalPeriod | null {
+	if (draft.unit === 'day') return { unit: 'day', count: 1 }
+	const count = /^\s*\d+\s*$/.test(draft.count) ? Number(draft.count) : NaN
+	return count >= 1 && count <= MAX_PERIOD_COUNT ? { unit: draft.unit, count } : null
+}
+
+/**
+ * The form's starting values: from a version, else At least, every 1 week, In
+ * total, no options, and the values empty.
  *
  * @param version the goal version
  * @param track the goal's track
@@ -686,7 +804,7 @@ export function draftFrom(version: GoalFields | null, track: Track, locale: stri
 	}
 	return {
 		comparison: 'atLeast',
-		value: isCount(track) ? '3' : '1',
+		value: '',
 		value2: '',
 		aggregate: 'sum',
 		unit: 'week',

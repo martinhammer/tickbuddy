@@ -7,7 +7,7 @@ import { useIsMobile } from '@nextcloud/vue/composables/useIsMobile'
 import { fmtDate, userLocale } from '../dates.ts'
 import { goalLineParts } from '../goals.ts'
 import { choiceLabel, numberText, trackValueText } from '../heatmap.ts'
-import { MDI_MINUS, MDI_NOTE_TEXT_OUTLINE, MDI_PLUS, MDI_TARGET } from '../icons.ts'
+import { MDI_BULLSEYE_ARROW, MDI_MINUS, MDI_NOTE_TEXT_OUTLINE, MDI_PLUS } from '../icons.ts'
 import { decimalsOf, formatNumber } from '../numberValue.ts'
 import { hashFor } from '../routes.ts'
 import { runText } from '../runText.ts'
@@ -144,7 +144,12 @@ function openNote(): void {
 							role="img"
 							:aria-label="squareLabel(square)"
 							:title="squareLabel(square)"
-							:class="[$style.square, square.shown && $style.squareShown, square.shown && isOpen(square) && $style.squareOpen]"
+							:class="[
+								$style.square,
+								square.shown && $style.squareShown,
+								square.shown && isOpen(square) && $style.squareOpen,
+								square.shown && square.date === today && goalLine?.needed && $style.squareNeeded,
+							]"
 							:style="{ background: square.fill }" />
 					</span>
 					<span :class="$style.run" :title="analyticsLabel">{{ runText(stats) }}</span>
@@ -154,10 +159,10 @@ function openNote(): void {
 			<!-- The goal line, under the squares and the run, above the note. Only
 				 "Needed today" is in the theme colour. -->
 			<p v-if="goalLine" :class="$style.goalLine">
-				<NcIconSvgWrapper :path="MDI_TARGET"
+				<NcIconSvgWrapper :path="MDI_BULLSEYE_ARROW"
 					:size="14"
 					inline
-					:class="$style.goalIcon" />
+					:class="[$style.goalIcon, goalLine.needed && $style.goalNeeded]" />
 				<span>{{ goalLine.sentence }}</span>
 				<template v-if="goalLine.progress">
 					· <span>{{ goalLine.progress }}</span>
@@ -388,6 +393,12 @@ function openNote(): void {
 
 .squareOpen {
 	outline-style: dashed;
+}
+
+/* Today, shown, while its goal is needed today: solid and in full colour,
+   open or not */
+.squareShown.squareNeeded {
+	outline: 1.5px solid var(--color-primary-element);
 }
 
 /* One neutral colour for a streak and a break alike */
