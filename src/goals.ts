@@ -1,5 +1,5 @@
 import { addDays, fmtDate, parseDateStr, userLocale, weekStartOf } from './dates.ts'
-import { decimalsOf, formatNumber, parseNumber, toMilli } from './numberValue.ts'
+import { decimalsOf, formatNumber, fromMilli, parseNumber, roundMilli, toMilli } from './numberValue.ts'
 import type {
 	GoalAggregate,
 	GoalComparison,
@@ -383,10 +383,13 @@ export function progressText(stats: GoalStats, version: GoalFields, track: Track
 }
 
 /**
- * The state in words, starting with a capital: "2 more by Sunday", "82 to go
- * in 27 days", "2 left", "Needed today", "Met this week", "Can't be met this
- * week", "At the limit", "1 over the limit", "No entries yet this week".
- * Empty while an average is in progress (the progress says it).
+ * The state in words, starting with a capital: "2 more by Sunday", "82 km more
+ * by 31 Dec", "6 to 16 more by 28 Feb" (between, below its lower end), "2
+ * under the limit", "Needed today" (the only "needed"), "Met this week",
+ * "Can't be met this week", "On target" (exactly, at its value), "At the
+ * limit", "1 over the limit", "No entries yet this week"; an average in
+ * progress compared with the goal, "On target so far", "1.2 kg under so far",
+ * "0.6 kg over so far".
  *
  * @param stats the goal's entry in the stats
  * @param version the goal version
@@ -400,11 +403,15 @@ export function stateText(stats: GoalStats, version: GoalFields, track: Track, t
 	case 'onTrack': {
 		const remaining = stats.remaining ?? 0
 		const lo = lowerEnd(version)
-		const below = lo !== null && stats.progress !== null && stats.progress < lo
-		if (!below) return `${goalValueText(remaining, track, locale)} left`
-		if (isCount(track)) return `${remaining} more ${byDay(stats.period?.to ?? today, today, locale)}`
-		const days = stats.daysLeft ?? 0
-		return `${goalValueText(remaining, track, locale)} to go in ${days} ${days === 1 ? 'day' : 'days'}`
+		const progress = stats.progress
+		if (lo === null || progress === null || progress >= lo) return `${amountText(remaining, track, locale)} under the limit`
+		const by = byDay(stats.period?.to ?? today, today, locale)
+		// Between: what's left to each end, as "4 of 10 to 20" writes the range
+		if (version.comparison === 'between' && version.value2 !== null) {
+			const toUpper = fromMilliDiff(version.value2, progress, track)
+			return `${goalValueText(remaining, track, locale)} to ${amountText(toUpper, track, locale)} more ${by}`
+		}
+		return `${amountText(remaining, track, locale)} more ${by}`
 	}
 	case 'neededToday':
 		return 'Needed today'
@@ -413,7 +420,7 @@ export function stateText(stats: GoalStats, version: GoalFields, track: Track, t
 	case 'cantBeMet':
 		return `Can't be met ${span}`
 	case 'atLimit':
-		return 'At the limit'
+		return version.comparison === 'exactly' ? 'On target' : 'At the limit'
 	case 'overLimit': {
 		const hi = upperEnd(version) ?? 0
 		const over = stats.progress === null ? 0 : fromMilliDiff(stats.progress, hi, track)
@@ -421,9 +428,32 @@ export function stateText(stats: GoalStats, version: GoalFields, track: Track, t
 	}
 	case 'noEntries':
 		return `No entries yet ${span}`
+	case 'inProgress':
+		return averageHint(stats.progress, version, track, locale)
 	default:
 		return ''
 	}
+}
+
+/**
+ * An average so far against the goal, on thousandths at the track's decimal
+ * places: "On target so far", "1.2 kg under so far" (below the value or the
+ * lower end), "0.6 kg over so far" (above the value or the upper end).
+ *
+ * @param progress the average so far
+ * @param version the goal version
+ * @param track the goal's track
+ * @param locale a BCP 47 tag
+ */
+function averageHint(progress: number | null, version: GoalFields, track: Track, locale: string): string {
+	if (progress === null) return ''
+	const decimals = track.type === 'number' ? decimalsOf(track) : 0
+	const shown = roundMilli(toMilli(progress), decimals)
+	const lo = lowerEnd(version)
+	const hi = upperEnd(version)
+	if (lo !== null && shown < toMilli(lo)) return `${amountText(fromMilli(toMilli(lo) - shown), track, locale)} under so far`
+	if (hi !== null && shown > toMilli(hi)) return `${amountText(fromMilli(shown - toMilli(hi)), track, locale)} over so far`
+	return 'On target so far'
 }
 
 // Differences of Number values on thousandths, so 15.1 - 15 is 0.1, not 0.0999…
@@ -472,8 +502,8 @@ export function goalLineText(parts: GoalLineParts): string {
 
 /**
  * The goal's line in a Journal header's title: the sentence and the state as
- * Today writes it, "At least 5 times per week · Needed today"; the sentence
- * alone where Today shows no state (`inProgress`).
+ * Today writes it, "At least 5 times per week · Needed today", "Between 70
+ * and 72 kg on average per week · On target so far".
  *
  * @param stats the goal's entry in the stats
  * @param version the goal version
@@ -488,9 +518,10 @@ export function journalGoalTitle(stats: GoalStats, version: GoalFields, track: T
 
 /**
  * The widget's goal state as it stands alone: `line` for the name's tooltip,
- * after the target ("Needed today", "Met this week", "2 left this week", "1
- * more by Sunday", "71.4 kg on average this week"), and `label` in words for
- * the link's aria-label ("Goal: needed today").
+ * after the target ("Needed today", "Met this week", "2 under the limit this
+ * week", "1 more by Sunday", "6 to 16 more by 28 Feb", "On target this week",
+ * "On target so far this week", "0.6 kg over so far this week"), and `label`
+ * in words for the link's aria-label ("Goal: needed today").
  *
  * @param stats the goal's entry in the stats
  * @param version the goal version
@@ -505,22 +536,20 @@ export function widgetGoalText(stats: GoalStats, version: GoalFields, track: Tra
 		: { line: capitalise(text), label: `Goal: ${text}` }
 }
 
-// The state alone, lower case first: "needed today", "2 left this week"
+// The state alone, lower case first: "needed today", "2 under the limit this week"
 function widgetGoalState(stats: GoalStats, version: GoalFields, track: Track, today: string, locale: string): string {
 	if (stats.state === 'neededToday') return 'needed today'
 	const span = periodSpan(version.period)
 	let text: string
 	switch (stats.state) {
 	case 'inProgress':
-		text = progressText(stats, version, track, locale)
-		break
 	case 'atLimit':
 	case 'overLimit':
 		text = `${lowerFirst(stateText(stats, version, track, today, locale))} ${span}`
 		break
 	case 'onTrack': {
 		const state = stateText(stats, version, track, today, locale)
-		text = state.endsWith(' left') ? `${state} ${span}` : state
+		text = state.endsWith(' under the limit') ? `${state} ${span}` : state
 		break
 	}
 	default:

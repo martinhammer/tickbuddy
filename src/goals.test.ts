@@ -44,6 +44,7 @@ const counter: Track = { ...base, type: 'counter' }
 const km: Track = { ...base, type: 'number', unit: 'km', decimalPlaces: 0, allowNegative: false }
 const kg: Track = { ...base, type: 'number', unit: 'kg', decimalPlaces: 1, allowNegative: false }
 const hours: Track = { ...base, type: 'number', unit: 'h', decimalPlaces: 0, allowNegative: false }
+const grams: Track = { ...base, type: 'number', unit: 'g', decimalPlaces: 2, allowNegative: false }
 const plainNumber: Track = { ...base, type: 'number', unit: '', decimalPlaces: 0, allowNegative: false }
 const mood: Track = {
 	...base,
@@ -197,12 +198,13 @@ describe('Today\'s goal line', () => {
 
 	it('at most, within the limit', () => {
 		const parts = goalLineParts(stats({ progress: 13, remaining: 2, current: run(true, 4) }), goal({ comparison: 'atMost', value: 15 }), counter, today, L)
-		expect(goalLineText(parts)).toBe('At most 15 per week · 13 of at most 15 this week · 2 left · 4-week goal streak')
+		expect(goalLineText(parts)).toBe('At most 15 per week · 13 of at most 15 this week · 2 under the limit · 4-week goal streak')
 	})
 
-	it('an average in progress has no state', () => {
+	it('an average in progress compares itself with the goal', () => {
 		const parts = goalLineParts(stats({ state: 'inProgress', progress: 71.4, remaining: null, current: run(true, 5) }), goal({ comparison: 'between', value: 70, value2: 72, aggregate: 'average' }), kg, today, L)
-		expect(goalLineText(parts)).toBe('Between 70.0 and 72.0 kg on average per week · 71.4 kg on average this week · 5-week goal streak')
+		expect(goalLineText(parts)).toBe('Between 70.0 and 72.0 kg on average per week · 71.4 kg on average this week · On target so far · 5-week goal streak')
+		expect(parts.needed).toBe(false)
 	})
 
 	it.each([
@@ -210,17 +212,51 @@ describe('Today\'s goal line', () => {
 		[stats({ remaining: 1, progress: 2 }), goal(), yesNo, '1 more by Sunday'],
 		[stats({ period: { from: '2026-12-01', to: '2026-12-31' }, remaining: 3 }), goal({ value: 4, period: { unit: 'month', count: 1 } }), yesNo, '3 more by 31 Dec'],
 		[stats({ period: { from: '2026-12-01', to: '2027-01-31' }, remaining: 3 }), goal({ value: 4, period: { unit: 'month', count: 2 } }), yesNo, '3 more by 31 Jan 2027'],
-		[stats({ progress: 18, remaining: 82, daysLeft: 27 }), goal({ value: 100, aggregate: 'sum', period: { unit: 'month', count: 1 } }), km, '82 to go in 27 days'],
-		[stats({ progress: 18, remaining: 82, daysLeft: 1 }), goal({ value: 100, aggregate: 'sum' }), km, '82 to go in 1 day'],
-		[stats({ progress: 3, remaining: 1 }), goal({ comparison: 'between', value: 2, value2: 4 }), counter, '1 left'],
+		// Sums say "more by" as counts do, a Number with its unit
+		[stats({ period: { from: '2026-12-01', to: '2026-12-31' }, progress: 18, remaining: 82, daysLeft: 27 }), goal({ value: 100, aggregate: 'sum', period: { unit: 'month', count: 1 } }), km, '82 km more by 31 Dec'],
+		[stats({ progress: 18, remaining: 82, daysLeft: 1 }), goal({ value: 100, aggregate: 'sum' }), km, '82 km more by Sunday'],
+		[stats({ progress: 5, remaining: 3 }), goal({ value: 8 }), counter, '3 more by Sunday'],
+		// Exactly below its value, and at it
+		[stats({ progress: 1, remaining: 2 }), goal({ comparison: 'exactly', value: 3 }), yesNo, '2 more by Sunday'],
+		[stats({ state: 'atLimit', progress: 3, remaining: null }), goal({ comparison: 'exactly', value: 3 }), yesNo, 'On target'],
+		// Between, below its lower end: what's left to each end
+		[stats({ period: { from: '2026-12-01', to: '2027-02-28' }, progress: 4, remaining: 6 }), goal({ comparison: 'between', value: 10, value2: 20, period: { unit: 'month', count: 3 } }), counter, '6 to 16 more by 28 Feb 2027'],
+		[stats({ period: { from: '2026-12-01', to: '2027-02-28' }, progress: 4, remaining: 6 }), goal({ comparison: 'between', value: 10, value2: 20, aggregate: 'sum', period: { unit: 'month', count: 3 } }), km, '6 to 16 km more by 28 Feb 2027'],
+		[stats({ progress: 70.3, remaining: 29.7 }), goal({ comparison: 'between', value: 100, value2: 120.5, aggregate: 'sum' }), kg, '29.7 to 50.2 kg more by Sunday'],
+		// Within an upper limit
+		[stats({ progress: 3, remaining: 1 }), goal({ comparison: 'between', value: 2, value2: 4 }), counter, '1 under the limit'],
+		[stats({ progress: 9, remaining: 6 }), goal({ comparison: 'atMost', value: 15 }), counter, '6 under the limit'],
+		[stats({ progress: 13.5, remaining: 1.5 }), goal({ comparison: 'atMost', value: 15, aggregate: 'sum' }), kg, '1.5 kg under the limit'],
 		[stats({ state: 'neededToday' }), goal(), yesNo, 'Needed today'],
 		[stats({ state: 'met' }), goal({ period: { unit: 'day', count: 1 } }), yesNo, 'Met today'],
 		[stats({ state: 'met' }), goal({ period: { unit: 'week', count: 2 } }), yesNo, 'Met these 2 weeks'],
 		[stats({ state: 'atLimit', progress: 15, remaining: null }), goal({ comparison: 'atMost', value: 15 }), counter, 'At the limit'],
+		[stats({ state: 'atLimit', progress: 4, remaining: null }), goal({ comparison: 'between', value: 2, value2: 4 }), counter, 'At the limit'],
 		[stats({ state: 'overLimit', progress: 16, remaining: null }), goal({ comparison: 'atMost', value: 15 }), counter, '1 over the limit'],
 		[stats({ state: 'overLimit', progress: 15.1, remaining: null }), goal({ comparison: 'atMost', value: 15, aggregate: 'sum' }), kg, '0.1 over the limit'],
 		[stats({ state: 'noEntries', progress: null }), goal({ aggregate: 'average' }), kg, 'No entries yet this week'],
-		[stats({ state: 'inProgress' }), goal({ aggregate: 'average' }), kg, ''],
+		// An average in progress, against each comparison, on the track's decimals
+		[stats({ state: 'inProgress', progress: 72 }), goal({ value: 72, aggregate: 'average' }), kg, 'On target so far'],
+		[stats({ state: 'inProgress', progress: 70.8 }), goal({ value: 72, aggregate: 'average' }), kg, '1.2 kg under so far'],
+		[stats({ state: 'inProgress', progress: 80 }), goal({ value: 72, aggregate: 'average' }), kg, 'On target so far'],
+		[stats({ state: 'inProgress', progress: 72.6 }), goal({ comparison: 'atMost', value: 72, aggregate: 'average' }), kg, '0.6 kg over so far'],
+		[stats({ state: 'inProgress', progress: 60 }), goal({ comparison: 'atMost', value: 72, aggregate: 'average' }), kg, 'On target so far'],
+		[stats({ state: 'inProgress', progress: 72 }), goal({ comparison: 'exactly', value: 72, aggregate: 'average' }), kg, 'On target so far'],
+		[stats({ state: 'inProgress', progress: 71.9 }), goal({ comparison: 'exactly', value: 72, aggregate: 'average' }), kg, '0.1 kg under so far'],
+		[stats({ state: 'inProgress', progress: 72.1 }), goal({ comparison: 'exactly', value: 72, aggregate: 'average' }), kg, '0.1 kg over so far'],
+		[stats({ state: 'inProgress', progress: 71.4 }), goal({ comparison: 'between', value: 70, value2: 72, aggregate: 'average' }), kg, 'On target so far'],
+		[stats({ state: 'inProgress', progress: 70 }), goal({ comparison: 'between', value: 70, value2: 72, aggregate: 'average' }), kg, 'On target so far'],
+		[stats({ state: 'inProgress', progress: 72 }), goal({ comparison: 'between', value: 70, value2: 72, aggregate: 'average' }), kg, 'On target so far'],
+		[stats({ state: 'inProgress', progress: 68.8 }), goal({ comparison: 'between', value: 70, value2: 72, aggregate: 'average' }), kg, '1.2 kg under so far'],
+		[stats({ state: 'inProgress', progress: 72.6 }), goal({ comparison: 'between', value: 70, value2: 72, aggregate: 'average' }), kg, '0.6 kg over so far'],
+		// Rounded to the decimals before comparing: 71.96 shows as 72.0
+		[stats({ state: 'inProgress', progress: 71.96 }), goal({ comparison: 'exactly', value: 72, aggregate: 'average' }), kg, 'On target so far'],
+		[stats({ state: 'inProgress', progress: 9.6 }), goal({ value: 12, aggregate: 'average' }), km, '2 km under so far'],
+		[stats({ state: 'inProgress', progress: 10.4 }), goal({ value: 10, aggregate: 'average' }), km, 'On target so far'],
+		[stats({ state: 'inProgress', progress: 2.505 }), goal({ comparison: 'atMost', value: 2.5, aggregate: 'average' }), grams, '0.01 g over so far'],
+		[stats({ state: 'inProgress', progress: 4.5 }), goal({ comparison: 'between', value: 5, value2: 6, aggregate: 'average' }), plainNumber, 'On target so far'],
+		[stats({ state: 'inProgress', progress: 3.5 }), goal({ comparison: 'between', value: 5, value2: 6, aggregate: 'average' }), plainNumber, '1 under so far'],
+		[stats({ state: 'inProgress', progress: null }), goal({ aggregate: 'average' }), kg, ''],
 	])('state %#: %s', (s, fields, track, expected) => {
 		expect(stateText(s, fields, track, today, L)).toBe(expected)
 	})
@@ -239,9 +275,10 @@ describe('the Journal', () => {
 
 	it('titles the goal with its sentence and state', () => {
 		expect(journalGoalTitle(stats({ state: 'neededToday' }), goal({ value: 5 }), yesNo, today, L)).toBe('At least 5 times per week · Needed today')
-		expect(journalGoalTitle(stats({ progress: 13, remaining: 2 }), goal({ comparison: 'atMost', value: 15 }), counter, today, L)).toBe('At most 15 per week · 2 left')
+		expect(journalGoalTitle(stats({ progress: 13, remaining: 2 }), goal({ comparison: 'atMost', value: 15 }), counter, today, L)).toBe('At most 15 per week · 2 under the limit')
 		expect(journalGoalTitle(stats({ state: 'met', progress: 4 }), goal({ value: 4 }), yesNo, today, L)).toBe('At least 4 times per week · Met this week')
-		expect(journalGoalTitle(stats({ state: 'inProgress', progress: 71.4 }), goal({ aggregate: 'average', value: 72 }), kg, today, L)).toBe('At least 72.0 kg on average per week')
+		expect(journalGoalTitle(stats({ state: 'inProgress', progress: 71.4 }), goal({ comparison: 'between', value: 70, value2: 72, aggregate: 'average' }), kg, today, L)).toBe('Between 70.0 and 72.0 kg on average per week · On target so far')
+		expect(journalGoalTitle(stats({ state: 'inProgress', progress: 70.8 }), goal({ aggregate: 'average', value: 72 }), kg, today, L)).toBe('At least 72.0 kg on average per week · 1.2 kg under so far')
 	})
 })
 
@@ -251,13 +288,18 @@ describe('the widget', () => {
 	it.each([
 		[stats({ state: 'neededToday' }), goal(), yesNo, 'needed today'],
 		[stats({ state: 'met' }), goal(), yesNo, 'met this week'],
-		[stats({ progress: 13, remaining: 2 }), goal({ comparison: 'atMost', value: 15 }), counter, '2 left this week'],
+		[stats({ progress: 13, remaining: 2 }), goal({ comparison: 'atMost', value: 15 }), counter, '2 under the limit this week'],
+		[stats({ period: { from: '2026-12-01', to: '2026-12-31' }, progress: 83, remaining: 17 }), goal({ value: 100, period: { unit: 'month', count: 1 } }), counter, '17 more by 31 Dec'],
+		[stats({ period: { from: '2026-12-01', to: '2027-02-28' }, progress: 4, remaining: 6 }), goal({ comparison: 'between', value: 10, value2: 20, period: { unit: 'month', count: 3 } }), counter, '6 to 16 more by 28 Feb 2027'],
+		[stats({ state: 'atLimit', progress: 3 }), goal({ comparison: 'exactly', value: 3 }), yesNo, 'on target this week'],
 		[stats({ progress: 2, remaining: 1 }), goal(), yesNo, '1 more by Sunday'],
 		[stats({ state: 'cantBeMet' }), goal(), yesNo, 'can\'t be met this week'],
 		[stats({ state: 'atLimit', progress: 15 }), goal({ comparison: 'atMost', value: 15 }), counter, 'at the limit this week'],
 		[stats({ state: 'overLimit', progress: 16 }), goal({ comparison: 'atMost', value: 15 }), counter, '1 over the limit this week'],
 		[stats({ state: 'noEntries', progress: null }), goal({ aggregate: 'average' }), kg, 'no entries yet this week'],
-		[stats({ state: 'inProgress', progress: 71.4 }), goal({ aggregate: 'average' }), kg, '71.4 kg on average this week'],
+		[stats({ state: 'inProgress', progress: 71.4 }), goal({ comparison: 'between', value: 70, value2: 72, aggregate: 'average' }), kg, 'on target so far this week'],
+		[stats({ state: 'inProgress', progress: 72.6 }), goal({ comparison: 'atMost', value: 72, aggregate: 'average' }), kg, '0.6 kg over so far this week'],
+		[stats({ state: 'inProgress', progress: 70.8 }), goal({ value: 72, aggregate: 'average', period: { unit: 'month', count: 1 } }), kg, '1.2 kg under so far this month'],
 	])('state %#: %s', (s, fields, track, expected) => {
 		expect(widgetGoalText(s, fields, track, today, L)).toEqual({
 			line: expected.charAt(0).toUpperCase() + expected.slice(1),
