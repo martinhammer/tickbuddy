@@ -20,9 +20,12 @@ namespace OCA\Tickbuddy;
  *     label: string,
  * }
  *
- * A goal's period: `unit` "day", "week" or "month", `count` 1 to 99 (a day's is 1).
+ * A goal's period: `type` "calendar" (the only one so far: clients show a
+ * goal of a type they don't know read-only), `unit` "day", "week" or "month",
+ * `count` 1 to 99 (a day's is 1).
  *
  * @psalm-type TickbuddyGoalPeriod = array{
+ *     type: string,
  *     unit: string,
  *     count: int,
  * }

@@ -29,6 +29,10 @@ final class GoalFieldsTest extends TestCase {
 		return [
 			[['comparison' => 'often'], 'boolean', 'Unknown value "often" for comparison'],
 			[['comparison' => null], 'boolean', 'Unknown value "" for comparison'],
+			[['period' => ['type' => 'rolling', 'unit' => 'week', 'count' => 1]], 'boolean', 'Unknown value "rolling" for period type'],
+			[['period' => ['type' => 'Calendar', 'unit' => 'week', 'count' => 1]], 'boolean', 'Unknown value "Calendar" for period type'],
+			[['period' => ['type' => ['calendar'], 'unit' => 'week', 'count' => 1]], 'boolean', 'Unknown value "["calendar"]" for period type'],
+			[['period' => ['type' => 'rolling', 'unit' => 'year']], 'boolean', 'Unknown value "rolling" for period type'],
 			[['period' => ['unit' => 'year']], 'boolean', 'Unknown value "year" for period unit'],
 			[['period' => 'week'], 'boolean', 'Unknown value "" for period unit'],
 			[['period' => ['unit' => 'week', 'count' => 100]], 'boolean', 'Periods can be 1 to 99 weeks or months'],
@@ -78,6 +82,22 @@ final class GoalFieldsTest extends TestCase {
 		$this->assertSame(['day', 1, 'average', 7000], [$fields->unit, $fields->count, $fields->aggregate, $fields->value]);
 	}
 
+	/**
+	 * @return list<array{mixed}>
+	 */
+	public static function calendarTypes(): array {
+		return [[null], [''], ['calendar']];
+	}
+
+	/**
+	 * @dataProvider calendarTypes
+	 */
+	public function testAPeriodTypeMissingOrCalendarIsCalendar(mixed $type): void {
+		$period = $type === null ? self::WEEK : self::WEEK + ['type' => $type];
+
+		$this->assertSame('calendar', self::parse(['period' => $period])->periodType);
+	}
+
 	public function testNumberValuesAreRoundedToTheTracksDecimals(): void {
 		$fields = self::parse(['comparison' => 'between', 'value' => '70.04', 'value2' => 72.05, 'aggregate' => 'average'], 'number');
 
@@ -99,6 +119,13 @@ final class GoalFieldsTest extends TestCase {
 		$this->assertSame(
 			GoalFields::fingerprint(['comparison' => 'atLeast', 'value' => 3, 'period' => ['unit' => 'week', 'count' => 1], 'options' => [1, 2]]),
 			GoalFields::fingerprint(['comparison' => 'atLeast', 'value' => '3', 'period' => ['unit' => 'week', 'count' => '1'], 'options' => ['1', '2']]),
+		);
+	}
+
+	public function testFingerprintHoldsThePeriodType(): void {
+		$this->assertNotSame(
+			GoalFields::fingerprint(['comparison' => 'atLeast', 'value' => 3, 'period' => ['type' => 'rolling', 'unit' => 'week', 'count' => 1]]),
+			GoalFields::fingerprint(['comparison' => 'atLeast', 'value' => 3, 'period' => ['type' => 'calendar', 'unit' => 'week', 'count' => 1]]),
 		);
 	}
 }

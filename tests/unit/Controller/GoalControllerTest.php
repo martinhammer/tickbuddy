@@ -95,7 +95,7 @@ final class GoalControllerTest extends TestCase {
 				'value' => 70,
 				'value2' => 72.5,
 				'aggregate' => 'average',
-				'period' => ['unit' => 'week', 'count' => 1],
+				'period' => ['type' => 'calendar', 'unit' => 'week', 'count' => 1],
 				'options' => null,
 				'since' => '2026-12-02',
 				'until' => null,

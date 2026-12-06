@@ -18,7 +18,8 @@ use OCP\Migration\SimpleMigrationStep;
  *
  * The dates are `since_date` and `until_date`, clear of SQL keywords. The NOT
  * NULL columns whose entity property starts with a value a write may set
- * again (`comparison`, `value`, `period_unit`, `period_count`) carry that
+ * again (`comparison`, `value`, `period_type`, `period_unit`,
+ * `period_count`) carry that
  * value as their default: the entity leaves an unchanged value out of the
  * INSERT.
  */
@@ -83,6 +84,12 @@ class Version1007Date20261203000000 extends SimpleMigrationStep {
 			$table->addColumn('aggregate', Types::STRING, [
 				'notnull' => false,
 				'length' => 16,
+			]);
+			// How periods are laid out: calendar (the only one for now)
+			$table->addColumn('period_type', Types::STRING, [
+				'notnull' => true,
+				'length' => 16,
+				'default' => 'calendar',
 			]);
 			// day, week, month
 			$table->addColumn('period_unit', Types::STRING, [

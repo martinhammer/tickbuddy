@@ -9,7 +9,7 @@ namespace OCA\Tickbuddy\Service;
  * (create, add a version, fix) and the JSON import accept. Values are as
  * stored: a count or a Counter value as is, a Number in thousandths.
  *
- * Checks run in the order comparison, period, aggregate, options, value,
+ * Checks run in the order comparison, period (type, unit, count), aggregate, options, value,
  * value2, then the values against the comparison, so the first wrong field
  * is the one named.
  */
@@ -24,6 +24,7 @@ final class GoalFields {
 		public readonly int $value,
 		public readonly ?int $value2,
 		public readonly ?string $aggregate,
+		public readonly string $periodType,
 		public readonly string $unit,
 		public readonly int $count,
 		public readonly ?array $options,
@@ -32,7 +33,7 @@ final class GoalFields {
 
 	/**
 	 * @param array<array-key, mixed> $params `comparison`, `value`, `value2`,
-	 *                                        `aggregate`, `period` (`unit`, `count`) and `options`, as sent
+	 *                                        `aggregate`, `period` (`type`, `unit`, `count`) and `options`, as sent
 	 * @param string $type The track's type
 	 * @param int $decimalPlaces A Number's decimal places (3 for an import, which takes values as stored)
 	 * @param bool $allowNegative A Number's setting
@@ -45,7 +46,7 @@ final class GoalFields {
 			throw new InvalidValueException('Unknown value "' . self::shown($comparison) . '" for comparison');
 		}
 
-		[$unit, $count] = self::period($params['period'] ?? null);
+		[$periodType, $unit, $count] = self::period($params['period'] ?? null);
 		$aggregate = self::aggregate($params['aggregate'] ?? null, $type, $unit);
 		$options = self::options($params['options'] ?? null, $type, $optionCount);
 
@@ -103,7 +104,7 @@ final class GoalFields {
 			throw new InvalidValueException('The first value must be below the second');
 		}
 
-		return new self($comparison, $value, $value2, $aggregate, $unit, $count, $options);
+		return new self($comparison, $value, $value2, $aggregate, $periodType, $unit, $count, $options);
 	}
 
 	/**
@@ -125,7 +126,7 @@ final class GoalFields {
 			$read($params['value'] ?? null),
 			$read($params['value2'] ?? null),
 			$params['aggregate'] ?? null,
-			is_array($period) ? [$period['unit'] ?? null, $read($period['count'] ?? null)] : $period,
+			is_array($period) ? [$period['type'] ?? null, $period['unit'] ?? null, $read($period['count'] ?? null)] : $period,
 			is_array($options) ? array_map($read, array_values($options)) : $options,
 		];
 	}
@@ -138,12 +139,22 @@ final class GoalFields {
 	}
 
 	/**
-	 * @return array{0: string, 1: int}
+	 * The period's type (missing or empty is calendar), unit and count.
+	 *
+	 * @return array{0: string, 1: string, 2: int}
 	 * @throws InvalidValueException
 	 */
 	private static function period(mixed $period): array {
 		if (!is_array($period)) {
 			$period = [];
+		}
+		/** @var mixed $type */
+		$type = $period['type'] ?? null;
+		if ($type === null || $type === '') {
+			$type = GoalEvaluator::PERIOD_CALENDAR;
+		}
+		if (!is_string($type) || !in_array($type, GoalEvaluator::PERIOD_TYPES, true)) {
+			throw new InvalidValueException('Unknown value "' . self::shown($type) . '" for period type');
 		}
 		/** @var mixed $unit */
 		$unit = $period['unit'] ?? null;
@@ -157,12 +168,12 @@ final class GoalFields {
 			if ($rawCount !== null && $rawCount !== '' && $count !== 1) {
 				throw new InvalidValueException('A day period has a count of 1');
 			}
-			return [$unit, 1];
+			return [$type, $unit, 1];
 		}
 		if ($count === null || $count < 1 || $count > self::MAX_PERIOD_COUNT) {
 			throw new InvalidValueException('Periods can be 1 to ' . self::MAX_PERIOD_COUNT . ' weeks or months');
 		}
-		return [$unit, $count];
+		return [$type, $unit, $count];
 	}
 
 	/**

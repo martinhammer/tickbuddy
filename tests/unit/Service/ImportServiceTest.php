@@ -1053,13 +1053,13 @@ final class ImportServiceTest extends TestCase {
 	public function testGoalsAreImportedOnTheirTracks(): void {
 		$stored = [];
 		$this->goalService->method('insertImported')->willReturnCallback(function (string $user, int $trackId, array $versions) use (&$stored): void {
-			$stored[] = [$trackId, array_map(fn ($v) => [$v['fields']->value, $v['since'], $v['until']], $versions)];
+			$stored[] = [$trackId, array_map(fn ($v) => [$v['fields']->value, $v['fields']->periodType, $v['since'], $v['until']], $versions)];
 		});
 
 		$result = $this->import($this->goalsBackup([
 			['track' => 'Cups of coffee', 'versions' => [
 				['comparison' => 'atMost', 'value' => 4, 'period' => ['unit' => 'day', 'count' => 1], 'since' => '2026-09-01', 'until' => '2026-10-01'],
-				['comparison' => 'atMost', 'value' => 3, 'period' => ['unit' => 'day', 'count' => 1], 'since' => '2026-10-05'],
+				['comparison' => 'atMost', 'value' => 3, 'period' => ['type' => 'calendar', 'unit' => 'day', 'count' => 1], 'since' => '2026-10-05'],
 			]],
 			['track' => 'Exercise', 'trackIndex' => 2, 'versions' => [
 				['comparison' => 'atLeast', 'value' => 3, 'period' => ['unit' => 'week', 'count' => 1], 'since' => '2026-10-05'],
@@ -1068,8 +1068,9 @@ final class ImportServiceTest extends TestCase {
 
 		$this->assertSame(['tracks' => 3, 'ticks' => 4, 'notes' => 0, 'goals' => 2], $result);
 		$this->assertSame([
-			[101, [[4, '2026-09-01', '2026-10-01'], [3, '2026-10-05', null]]],
-			[103, [[3, '2026-10-05', null]]],
+			// The first version has no period type: calendar
+			[101, [[4, 'calendar', '2026-09-01', '2026-10-01'], [3, 'calendar', '2026-10-05', null]]],
+			[103, [[3, 'calendar', '2026-10-05', null]]],
 		], $stored);
 	}
 
@@ -1080,6 +1081,7 @@ final class ImportServiceTest extends TestCase {
 		$week = ['unit' => 'week', 'count' => 1];
 		return [
 			[['track' => 'Cups of coffee', 'versions' => [['comparison' => 'often', 'value' => 1, 'period' => $week, 'since' => '2026-10-01']]], 'Goal of "Cups of coffee": Unknown value "often" for comparison'],
+			[['track' => 'Cups of coffee', 'versions' => [['comparison' => 'atLeast', 'value' => 1, 'period' => ['type' => 'rolling'] + $week, 'since' => '2026-10-01']]], 'Goal of "Cups of coffee": Unknown value "rolling" for period type'],
 			[['track' => 'Nope', 'versions' => []], 'A goal is for a track "Nope" that isn\'t in the backup'],
 			[['track' => 'Cups of coffee', 'versions' => []], 'Goal of "Cups of coffee" has no versions'],
 			[['track' => 'Cups of coffee', 'versions' => [['comparison' => 'atLeast', 'value' => 1, 'period' => $week, 'since' => '2026-10-21']]], 'Goal of "Cups of coffee" has an invalid start date "2026-10-21"'],

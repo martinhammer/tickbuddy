@@ -91,7 +91,7 @@ class GoalController extends OCSController {
 	 * @param string|int|float|bool|null $value Yes/No and Choice: days, 0 to the days the period holds; Counter: a whole number, 0 to 2147483647; Number: a number at the track's decimal places. For between, the lower end. At least starts at 1 on every type but Number
 	 * @param string|int|float|bool|null $value2 Between only: the upper end, above `value`
 	 * @param ?string $aggregate Number only: "sum" or "average"; on a day period "average" or nothing
-	 * @param ?array{unit?: string, count?: string|int} $period `unit` "day", "week" or "month"; `count` 1 to 99 (a day's is 1). Form-encoded as `period[unit]` and `period[count]`
+	 * @param ?array{type?: string, unit?: string, count?: string|int} $period `type` "calendar", the only one so far (missing is calendar); `unit` "day", "week" or "month"; `count` 1 to 99 (a day's is 1). Form-encoded as `period[type]`, `period[unit]` and `period[count]`
 	 * @param ?list<string|int> $options Choice only: the chosen options' places (1 for the first), at least one, each once. Form-encoded as `options[]`
 	 * @param ?string $since The first day (YYYY-MM-DD), not after today; today if omitted. Earlier days count from the period holding it
 	 * @return DataResponse<Http::STATUS_CREATED, TickbuddyGoal, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_CONFLICT|Http::STATUS_UNPROCESSABLE_ENTITY|Http::STATUS_LOCKED, TickbuddyError, array{}>
@@ -142,7 +142,7 @@ class GoalController extends OCSController {
 	 * @param string|int|float|bool|null $value As on create
 	 * @param string|int|float|bool|null $value2 As on create
 	 * @param ?string $aggregate As on create
-	 * @param ?array{unit?: string, count?: string|int} $period As on create
+	 * @param ?array{type?: string, unit?: string, count?: string|int} $period As on create
 	 * @param ?list<string|int> $options As on create
 	 * @param ?string $since The version's first day (YYYY-MM-DD), not after today; today if omitted. After the current version's first day, or, with no current version, on or after the last one's end
 	 * @return DataResponse<Http::STATUS_CREATED, TickbuddyGoal, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_CONFLICT|Http::STATUS_UNPROCESSABLE_ENTITY|Http::STATUS_LOCKED, TickbuddyError, array{}>
@@ -192,7 +192,7 @@ class GoalController extends OCSController {
 	 * @param string|int|float|bool|null $value As on create
 	 * @param string|int|float|bool|null $value2 As on create
 	 * @param ?string $aggregate As on create
-	 * @param ?array{unit?: string, count?: string|int} $period As on create
+	 * @param ?array{type?: string, unit?: string, count?: string|int} $period As on create
 	 * @param ?list<string|int> $options As on create
 	 * @param ?string $until End only: the first day the goal no longer applies (YYYY-MM-DD), after the version's first day and not after today
 	 * @return DataResponse<Http::STATUS_OK, TickbuddyGoal, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_CONFLICT|Http::STATUS_LOCKED, TickbuddyError, array{}>

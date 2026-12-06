@@ -22,3 +22,4 @@ Goals, later (spec `tickbuddy-goals` §13):
 - 2026-12-03 · A goal line in Analytics charts, once every type has its own chart (O12).
 - 2026-12-03 · Goals counted "since the last entry" (tickdroid issue 71); N-day periods (O1); further Number aggregates (latest reading, change per period); skipped days (O10).
 - 2026-12-03 · The Loop import's goal mapping.
+- 2026-12-05 · The web shows every goal as calendar. When a second period type (or unit, comparison, aggregate) lands, it must show a goal it doesn't know read-only, as `mobile_instructions.md` asks of the clients, and evaluate `StatsService::goalStats`' value read-back for the new type.

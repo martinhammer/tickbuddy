@@ -560,11 +560,11 @@ A goal keeps its id for life; each change is a **version** with its own dates. O
   "id": 12, "trackId": 7,
   "versions": [{
     "id": 30, "goalId": 12, "comparison": "atMost", "value": 72, "value2": null,
-    "aggregate": "average", "period": {"unit": "week", "count": 1}, "options": null,
+    "aggregate": "average", "period": {"type": "calendar", "unit": "week", "count": 1}, "options": null,
     "since": "2026-10-05", "until": "2026-12-02"
   }, {
     "id": 41, "goalId": 12, "comparison": "between", "value": 70, "value2": 72,
-    "aggregate": "average", "period": {"unit": "week", "count": 1}, "options": null,
+    "aggregate": "average", "period": {"type": "calendar", "unit": "week", "count": 1}, "options": null,
     "since": "2026-12-02", "until": null
   }]
 }
@@ -572,16 +572,18 @@ A goal keeps its id for life; each change is a **version** with its own dates. O
 
 - `comparison`: `atLeast`, `atMost`, `exactly`, `between` (both ends included). `value` is days (Yes/No, Choice), a Counter value or a Number's decimal; for `between` the lower end, `value2` the upper.
 - `aggregate`: Number only, `sum` ("in total") or `average` ("on average", over the days with an entry); a goal per day is always `average`. `null` on other types.
-- `period`: `unit` `day`, `week` or `month`, `count` 1 to 99 (a day's is 1). Periods follow the calendar, N weeks or months counting in blocks from the week or month holding the version's `since`. **Weeks start on `firstDayOfWeek`** (preferences), read on every call: a change in Nextcloud moves past weekly results too.
+- `period`: `type` `calendar`, the only type so far; `unit` `day`, `week` or `month`, `count` 1 to 99 (a day's is 1). Calendar periods follow the calendar, N weeks or months counting in blocks from the week or month holding the version's `since`. **Weeks start on `firstDayOfWeek`** (preferences), read on every call: a change in Nextcloud moves past weekly results too.
 - `options`: Choice only, the chosen options' places, ascending; a day counts when it holds one of them.
 - `since`: the version's first day, as sent; days before it inside its first period count. `until`: the first day it no longer applies (not counted); `null` while current. Each day belongs to at most one version; a whole period without a version is a gap.
 - Every track carries **`goal`**: its current version, or `null` (no goal, or the goal ended).
+
+**Goals your client doesn't know.** Other period types, units, comparisons and aggregates may come later. Show a goal as a goal (its sentence, states, texts, editing) only when `period.type` is `"calendar"`. Read `period.count` for every unit, a day included, and never assume a day's count is 1. A goal whose period type, unit, comparison or aggregate your client doesn't know is shown **read-only**, as its stored values, without states or texts, and your client never writes to it (no new version, fix, end or delete from that screen). This is how a track type your client doesn't know is handled (§2 Track).
 
 #### `GET /api/goals?trackId=n`
 Every goal with every version (oldest first); `trackId` missing or 0 is every track's, an archived track's included. `404 trackNotFound`.
 
 #### `POST /api/goals`
-Params `trackId`, `comparison`, `value`, `value2` (between only), `aggregate` (Number only), `period` (`period[unit]`, `period[count]` form-encoded, or a JSON object), `options` (Choice only, `options[]`), `since` (optional, `YYYY-MM-DD`, not after today in the user's Nextcloud time zone; today if missing). `201` with the goal. Honours `Idempotency-Key`. Checks in order: track `404`; fields `400 invalidValue` (the message names the field, e.g. `Yes/No and Choice goals take a whole number of days, 0 to 14 per 2 weeks`, `At least starts at 1` (all but Number), `The first value must be below the second`); dates `400`; `409 goalExists` (`This track already has a goal`, also after it ended: add a version instead); archived `423 archived`, **for every client**.
+Params `trackId`, `comparison`, `value`, `value2` (between only), `aggregate` (Number only), `period` (`period[type]`, `period[unit]`, `period[count]` form-encoded, or a JSON object; `type` is optional, missing is `calendar`, any other value is `400 invalidValue` `Unknown value "rolling" for period type` with nothing saved), `options` (Choice only, `options[]`), `since` (optional, `YYYY-MM-DD`, not after today in the user's Nextcloud time zone; today if missing). `201` with the goal. Honours `Idempotency-Key`. Checks in order: track `404`; fields `400 invalidValue` (the message names the field, e.g. `Yes/No and Choice goals take a whole number of days, 0 to 14 per 2 weeks`, `At least starts at 1` (all but Number), `The first value must be below the second`); dates `400`; `409 goalExists` (`This track already has a goal`, also after it ended: add a version instead); archived `423 archived`, **for every client**.
 
 #### `POST /api/goals/{id}/versions`
 The goal changes from `since` on (default today); a running current version ends that day. Same fields; `201` with the goal; honours `Idempotency-Key`. `404 goalNotFound`; `409 goalDatesOverlap` when `since` isn't after the current version's `since` (`A new goal must start after 2026-11-30`) or, with no current version, is before the last `until` (`A new goal can't start before 2026-12-02`).
@@ -724,10 +726,10 @@ When the user has goals (`features.goals`), the file also has a `goals` list aft
 ```json
 "goals": [{"track": "Weight", "versions": [
   {"comparison": "between", "value": 70, "value2": 72, "aggregate": "average",
-   "period": {"unit": "week", "count": 1}, "since": "2026-12-02"}]}]
+   "period": {"type": "calendar", "unit": "week", "count": 1}, "since": "2026-12-02"}]}]
 ```
 
-The import checks every goal as `POST /api/goals` checks one, and its versions' dates (oldest first, each ended on or before the next one's `since`, none after today), and fails the whole file on any of them (`Goals of "Weight" overlap on 2026-11-30`). Replace deletes every goal first; Merge adds the file's goals to the new tracks. The result gains `"goals": n` only when the file has a `goals` key. Servers without `features.goals` ignore the key and import the rest.
+The import checks every goal as `POST /api/goals` checks one (a version without `period.type` is calendar, another type fails the file), and its versions' dates (oldest first, each ended on or before the next one's `since`, none after today), and fails the whole file on any of them (`Goals of "Weight" overlap on 2026-11-30`). Replace deletes every goal first; Merge adds the file's goals to the new tracks. The result gains `"goals": n` only when the file has a `goals` key. Servers without `features.goals` ignore the key and import the rest.
 
 #### `POST /api/import/json`  (multipart)
 Import a previously exported JSON file.

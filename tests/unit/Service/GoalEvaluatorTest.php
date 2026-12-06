@@ -17,16 +17,17 @@ final class GoalEvaluatorTest extends TestCase {
 
 	/**
 	 * @param array<string, mixed> $overrides
-	 * @return array{id: int, comparison: string, value: int, value2: ?int, aggregate: ?string, unit: string, count: int, options: ?list<int>, since: string, until: ?string}
+	 * @return array{id: int, comparison: string, value: int, value2: ?int, aggregate: ?string, periodType: string, unit: string, count: int, options: ?list<int>, since: string, until: ?string}
 	 */
 	private static function version(array $overrides = []): array {
-		/** @var array{id: int, comparison: string, value: int, value2: ?int, aggregate: ?string, unit: string, count: int, options: ?list<int>, since: string, until: ?string} */
+		/** @var array{id: int, comparison: string, value: int, value2: ?int, aggregate: ?string, periodType: string, unit: string, count: int, options: ?list<int>, since: string, until: ?string} */
 		return $overrides + [
 			'id' => 1,
 			'comparison' => 'atLeast',
 			'value' => 3,
 			'value2' => null,
 			'aggregate' => null,
+			'periodType' => 'calendar',
 			'unit' => 'week',
 			'count' => 1,
 			'options' => null,

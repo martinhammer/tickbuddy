@@ -303,8 +303,8 @@ final class ExportServiceTest extends TestCase {
 		$result = $this->service->export($this->userId, false);
 
 		$this->assertSame([['track' => 'Weight', 'versions' => [
-			['comparison' => 'atMost', 'value' => 72, 'aggregate' => 'average', 'period' => ['unit' => 'week', 'count' => 1], 'since' => '2026-10-05', 'until' => '2026-12-02'],
-			['comparison' => 'between', 'value' => 70, 'value2' => 72.5, 'aggregate' => 'average', 'period' => ['unit' => 'week', 'count' => 1], 'since' => '2026-12-02'],
+			['comparison' => 'atMost', 'value' => 72, 'aggregate' => 'average', 'period' => ['type' => 'calendar', 'unit' => 'week', 'count' => 1], 'since' => '2026-10-05', 'until' => '2026-12-02'],
+			['comparison' => 'between', 'value' => 70, 'value2' => 72.5, 'aggregate' => 'average', 'period' => ['type' => 'calendar', 'unit' => 'week', 'count' => 1], 'since' => '2026-12-02'],
 		]]], $result['goals']);
 	}
 }

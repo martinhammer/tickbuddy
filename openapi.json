@@ -228,10 +228,14 @@
             "GoalPeriod": {
                 "type": "object",
                 "required": [
+                    "type",
                     "unit",
                     "count"
                 ],
                 "properties": {
+                    "type": {
+                        "type": "string"
+                    },
                     "unit": {
                         "type": "string"
                     },
@@ -1290,8 +1294,11 @@
                                         "type": "object",
                                         "nullable": true,
                                         "default": null,
-                                        "description": "`unit` \"day\", \"week\" or \"month\"; `count` 1 to 99 (a day's is 1). Form-encoded as `period[unit]` and `period[count]`",
+                                        "description": "`type` \"calendar\", the only one so far (missing is calendar); `unit` \"day\", \"week\" or \"month\"; `count` 1 to 99 (a day's is 1). Form-encoded as `period[type]`, `period[unit]` and `period[count]`",
                                         "properties": {
+                                            "type": {
+                                                "type": "string"
+                                            },
                                             "unit": {
                                                 "type": "string"
                                             },
@@ -1643,6 +1650,9 @@
                                         "default": null,
                                         "description": "As on create",
                                         "properties": {
+                                            "type": {
+                                                "type": "string"
+                                            },
                                             "unit": {
                                                 "type": "string"
                                             },
@@ -2004,6 +2014,9 @@
                                         "default": null,
                                         "description": "As on create",
                                         "properties": {
+                                            "type": {
+                                                "type": "string"
+                                            },
                                             "unit": {
                                                 "type": "string"
                                             },

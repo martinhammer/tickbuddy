@@ -196,11 +196,32 @@ final class GoalServiceTest extends TestCase {
 			'value' => 3,
 			'value2' => null,
 			'aggregate' => null,
-			'period' => ['unit' => 'week', 'count' => 1],
+			'period' => ['type' => 'calendar', 'unit' => 'week', 'count' => 1],
 			'options' => null,
 			'since' => '2026-12-03',
 			'until' => null,
 		]], $wire['versions']);
+	}
+
+	public function testAPeriodTypeMissingOrCalendarIsStoredAsCalendar(): void {
+		$missing = $this->service->create(self::USER, 1, self::WEEKLY, null);
+		$calendar = $this->service->create(self::USER, 2, ['comparison' => 'atLeast', 'value' => 70, 'aggregate' => 'sum', 'period' => ['type' => 'calendar', 'unit' => 'month', 'count' => 1]], null);
+
+		$this->assertSame(['calendar', 'calendar'], [$missing->versions[0]->getPeriodType(), $calendar->versions[0]->getPeriodType()]);
+		$this->assertSame(['type' => 'calendar', 'unit' => 'month', 'count' => 1], $calendar->toWire('number')['versions'][0]['period']);
+	}
+
+	public function testAnotherPeriodTypeIsRefusedWithNothingSaved(): void {
+		$rolling = ['comparison' => 'atLeast', 'value' => 3, 'period' => ['type' => 'rolling', 'unit' => 'week', 'count' => 1]];
+		$this->assertInvalid(fn () => $this->service->create(self::USER, 1, $rolling, null), 'Unknown value "rolling" for period type');
+		$this->assertSame([[], []], [$this->goals, $this->versions]);
+
+		$record = $this->service->create(self::USER, 1, self::WEEKLY, '2026-11-02');
+		$goal = $record->goal->getId();
+		$this->assertInvalid(fn () => $this->service->addVersion(self::USER, $goal, $rolling, '2026-12-01'), 'Unknown value "rolling" for period type');
+		$this->assertInvalid(fn () => $this->service->fixVersion(self::USER, $goal, $record->versions[0]->getId(), $rolling), 'Unknown value "rolling" for period type');
+		$this->assertSame([['2026-11-02', null]], $this->dates($goal));
+		$this->assertSame('calendar', $record->versions[0]->getPeriodType());
 	}
 
 	public function testCreateBackDated(): void {
@@ -288,7 +309,7 @@ final class GoalServiceTest extends TestCase {
 		$fixed = $this->service->fixVersion(self::USER, $record->goal->getId(), $versionId, ['comparison' => 'atMost', 'value' => 1, 'period' => ['unit' => 'month', 'count' => 2], 'options' => [5]]);
 
 		$wire = $fixed->toWire('choice')['versions'][0];
-		$this->assertSame(['atMost', 1, ['unit' => 'month', 'count' => 2], [5], '2026-10-05'], [$wire['comparison'], $wire['value'], $wire['period'], $wire['options'], $wire['since']]);
+		$this->assertSame(['atMost', 1, ['type' => 'calendar', 'unit' => 'month', 'count' => 2], [5], '2026-10-05'], [$wire['comparison'], $wire['value'], $wire['period'], $wire['options'], $wire['since']]);
 	}
 
 	public function testAFixMissingAFieldIs400(): void {

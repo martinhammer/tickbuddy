@@ -25,6 +25,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setValue2(?int $value2)
  * @method ?string getAggregate()
  * @method void setAggregate(?string $aggregate)
+ * @method string getPeriodType()
+ * @method void setPeriodType(string $periodType)
  * @method string getPeriodUnit()
  * @method void setPeriodUnit(string $periodUnit)
  * @method int getPeriodCount()
@@ -37,12 +39,13 @@ use OCP\AppFramework\Db\Entity;
 class GoalVersion extends Entity {
 	protected string $userId = '';
 	protected int $goalId = 0;
-	// The migration gives these four columns the same defaults: the setter
+	// The migration gives these five columns the same defaults: the setter
 	// skips a value equal to this one, so the INSERT leaves the column out
 	protected string $comparison = 'atLeast';
 	protected int $value = 0;
 	protected ?int $value2 = null;
 	protected ?string $aggregate = null;
+	protected string $periodType = 'calendar';
 	protected string $periodUnit = 'week';
 	protected int $periodCount = 1;
 	protected string $sinceDate = '';
@@ -55,6 +58,7 @@ class GoalVersion extends Entity {
 		$this->addType('value', 'integer');
 		$this->addType('value2', 'integer');
 		$this->addType('aggregate', 'string');
+		$this->addType('periodType', 'string');
 		$this->addType('periodUnit', 'string');
 		$this->addType('periodCount', 'integer');
 		$this->addType('sinceDate', 'string');

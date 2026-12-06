@@ -16,8 +16,13 @@ export type GoalComparison = 'atLeast' | 'atMost' | 'exactly' | 'between'
 export type GoalAggregate = 'sum' | 'average'
 export type PeriodUnit = 'day' | 'week' | 'month'
 
-/** A goal's period: a day, or 1 to 99 weeks or months. */
+/**
+ * A goal's period: a day, or 1 to 99 weeks or months. `type` is "calendar",
+ * the only one so far: answers always carry it, writes may leave it out
+ * (missing is calendar).
+ */
 export interface GoalPeriod {
+	type?: string
 	unit: PeriodUnit
 	count: number
 }

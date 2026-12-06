@@ -14,7 +14,9 @@ use OCA\Tickbuddy\ResponseDefinitions;
  * is for day streaks: clients read its answer and never work it out again.
  *
  * The rules:
- * - A version's periods are a day, N weeks or N months, anchored on the day,
+ * - A version's periods are laid out by its period type, in {@see periodAt}
+ *   alone. The only type so far is calendar:
+ *   a day, N weeks or N months, anchored on the day,
  *   week (from the user's first day of the week) or month holding its
  *   `since`, counting in blocks of N from there. Days before `since` inside
  *   the first period count.
@@ -26,15 +28,15 @@ use OCA\Tickbuddy\ResponseDefinitions;
  *   Counter and a Number `sum` add up values (no entry is 0); a Number
  *   `average` compares the sum with the value times the entries, never
  *   dividing, and a period without entries has no result.
- * - A stretch is a run of versions with the same unit and count and no whole
+ * - A stretch is a run of versions with the same period type, unit and count and no whole
  *   calendar unit of the period (a day, a week from the first day of the
  *   week, a calendar month), whatever the count, between them that no version
  *   covers. Goal streaks and breaks are
  *   runs of met or missed results within a stretch, skipping periods without
  *   a result. The open period adds to the current goal streak (or starts one)
  *   once it is met; otherwise it changes nothing.
- * - Longest goal streak and periods met cover every version with the unit and
- *   count of the version of the open period (else the last one).
+ * - Longest goal streak and periods met cover every version with the period
+ *   type, unit and count of the version of the open period (else the last one).
  *
  * Dates are day numbers (days since 1970-01-01), as in StatsService.
  *
@@ -45,6 +47,7 @@ use OCA\Tickbuddy\ResponseDefinitions;
  *     value: int,
  *     value2: ?int,
  *     aggregate: ?string,
+ *     periodType: string,
  *     unit: string,
  *     count: int,
  *     options: ?list<int>,
@@ -70,6 +73,8 @@ final class GoalEvaluator {
 	public const COMPARISONS = ['atLeast', 'atMost', 'exactly', 'between'];
 	public const AGGREGATES = ['sum', 'average'];
 	public const UNITS = ['day', 'week', 'month'];
+	public const PERIOD_CALENDAR = 'calendar';
+	public const PERIOD_TYPES = [self::PERIOD_CALENDAR];
 
 	public const STATE_ON_TRACK = 'onTrack';
 	public const STATE_NEEDED_TODAY = 'neededToday';
@@ -198,7 +203,7 @@ final class GoalEvaluator {
 		$periodsEvaluated = 0;
 		foreach ($stretches as $stretch) {
 			$first = $versions[$stretch[0]];
-			$isRef = $ref !== null && $first['unit'] === $ref['unit'] && $first['count'] === $ref['count'];
+			$isRef = $ref !== null && self::samePeriod($first, $ref);
 			$isCurrent = $openIndex !== null && in_array($openIndex, $stretch, true);
 			if (!$isRef && !$isCurrent) {
 				continue;
@@ -286,19 +291,12 @@ final class GoalEvaluator {
 	 * @return \Generator<int, array{0: int, 1: int, 2: string}>
 	 */
 	private static function periods(array $version, int $endDay, int $weekStart): \Generator {
-		$since = self::day($version['since']);
 		$until = $version['until'] === null ? null : self::day($version['until']);
-		$anchor = match ($version['unit']) {
-			'week' => self::weekStartOf($since, $weekStart),
-			'month' => self::monthStart($since, 0),
-			default => $since,
-		};
 		for ($k = 0; ; $k++) {
-			$start = self::periodStart($anchor, $version['unit'], $version['count'], $k);
+			[$start, $last] = self::periodAt($version, $k, $weekStart);
 			if ($start > $endDay || ($until !== null && $start >= $until)) {
 				return;
 			}
-			$last = self::periodStart($anchor, $version['unit'], $version['count'], $k + 1) - 1;
 			if ($start <= $endDay && $endDay <= $last && ($until === null || $until > $endDay)) {
 				$status = self::OPEN;
 			} elseif ($last < $endDay && ($until === null || $last < $until)) {
@@ -310,17 +308,49 @@ final class GoalEvaluator {
 		}
 	}
 
-	private static function periodStart(int $anchor, string $unit, int $count, int $k): int {
-		return match ($unit) {
-			'week' => $anchor + 7 * $count * $k,
-			'month' => self::monthStart($anchor, $count * $k),
-			default => $anchor + $k,
+	/**
+	 * A version's k-th period (0 is the one holding `since`): [first day, last
+	 * day]. The one place periods are laid out: another period type is
+	 * another arm of the outer match.
+	 *
+	 * Calendar: the day, week (from $weekStart) or month holding `since`, then
+	 * blocks of `count` units from there.
+	 *
+	 * @param GoalVersionData $version
+	 * @param int $weekStart 0 (Sunday) to 6 (Saturday)
+	 * @return array{0: int, 1: int}
+	 */
+	private static function periodAt(array $version, int $k, int $weekStart): array {
+		$since = self::day($version['since']);
+		$count = $version['count'];
+		return match ($version['periodType']) {
+			self::PERIOD_CALENDAR => match ($version['unit']) {
+				'week' => [
+					self::weekStartOf($since, $weekStart) + 7 * $count * $k,
+					self::weekStartOf($since, $weekStart) + 7 * $count * ($k + 1) - 1,
+				],
+				'month' => [
+					self::monthStart($since, $count * $k),
+					self::monthStart($since, $count * ($k + 1)) - 1,
+				],
+				default => [$since + $k, $since + $k],
+			},
 		};
 	}
 
 	/**
+	 * Whether two versions have the same period: type, unit and count.
+	 *
+	 * @param GoalVersionData $a
+	 * @param GoalVersionData $b
+	 */
+	private static function samePeriod(array $a, array $b): bool {
+		return $a['periodType'] === $b['periodType'] && $a['unit'] === $b['unit'] && $a['count'] === $b['count'];
+	}
+
+	/**
 	 * Whether the next version carries on the stretch of the previous one:
-	 * the same unit and count, and no whole calendar unit (day, week, month,
+	 * the same period type, unit and count, and no whole calendar unit (day, week, month,
 	 * whatever the count) between the last day of the previous one's periods
 	 * and the first day of the next one's. Periods start on a unit's first
 	 * day, so any day uncovered before the next one's first period is a
@@ -332,7 +362,7 @@ final class GoalEvaluator {
 	 * @param int $nextStart The first day of the next version's first period
 	 */
 	private static function continues(array $previous, int $previousLast, array $next, int $nextStart): bool {
-		if ($previous['unit'] !== $next['unit'] || $previous['count'] !== $next['count']) {
+		if (!self::samePeriod($previous, $next)) {
 			return false;
 		}
 		return $nextStart <= $previousLast + 1;

@@ -336,6 +336,7 @@ class GoalService {
 		$version->setValue($fields->value);
 		$version->setValue2($fields->value2);
 		$version->setAggregate($fields->aggregate);
+		$version->setPeriodType($fields->periodType);
 		$version->setPeriodUnit($fields->unit);
 		$version->setPeriodCount($fields->count);
 	}
