@@ -577,7 +577,14 @@ A goal keeps its id for life; each change is a **version** with its own dates. O
 - `since`: the version's first day, as sent; days before it inside its first period count. `until`: the first day it no longer applies (not counted); `null` while current. Each day belongs to at most one version; a whole period without a version is a gap.
 - Every track carries **`goal`**: its current version, or `null` (no goal, or the goal ended).
 
-**Goals your client doesn't know.** Other period types, units, comparisons and aggregates may come later. Show a goal as a goal (its sentence, states, texts, editing) only when `period.type` is `"calendar"`. Read `period.count` for every unit, a day included, and never assume a day's count is 1. A goal whose period type, unit, comparison or aggregate your client doesn't know is shown **read-only**, as its stored values, without states or texts, and your client never writes to it (no new version, fix, end or delete from that screen). This is how a track type your client doesn't know is handled (§2 Track).
+**Forward compatibility.** Goals will grow (more period types, units, comparisons, aggregates and states, several goals per track), without a new flag for each:
+- Show a goal as a goal (its sentence, states, texts, editing) only when `period.type` is `"calendar"`. Read `period.count` for every unit, a day included, and never assume a day's count is 1.
+- A goal whose period type, unit, comparison or aggregate your client doesn't know is shown **read-only**, as its stored values, without states or texts, and your client never writes to it (no new version, fix, end or delete from that screen). This is how a track type your client doesn't know is handled (§2 Track).
+- When `period.type` isn't `"calendar"`, `period.unit` and `period.count` may be missing and other period fields may appear. Parse every period field as optional, and ignore fields you don't know, so one such goal doesn't fail the whole answer.
+- A `state` your client doesn't know (in `GET /api/stats`, below) shows the goal's sentence and `progress`, with no state text and no theme colour.
+- `goals` in a stats entry may hold more than one entry. Match each to its goal and version by `goalId` and `versionId`, never by position.
+- Read every field documented as nullable as nullable, and `remaining`, `daysLeft` and `period` as nullable too when the state is one your client doesn't know.
+- A version's `since` may be after today. The current version is the one with `until` `null` and `since` not after today; don't take the last version, or the one with `until` `null`, alone.
 
 #### `GET /api/goals?trackId=n`
 Every goal with every version (oldest first); `trackId` missing or 0 is every track's, an archived track's included. `404 trackNotFound`.
