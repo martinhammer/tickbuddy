@@ -106,7 +106,7 @@ interface Row {
 	// the requests): it shows no number, as "No ticks yet".
 	stats: TrackStats | undefined
 	todayOpen: boolean
-	/** A current goal: its tooltip line, its aria-label words, and whether it's needed today */
+	/** A current goal: its tooltip line (sentence · state), its aria-label words, and whether it's needed today */
 	goal: { line: string, label: string, needed: boolean } | null
 }
 
@@ -317,8 +317,8 @@ function showCellTooltip(event: Event, row: Row, cell: Cell): void {
 	})
 }
 
-// With a goal, always: the name as the title (as a square's), then the target
-// and the goal's state.
+// With a goal, always: the name as the title (as a square's), then the target,
+// the goal's sentence and its state.
 // Without one, only for names the two-line clamp actually cuts off. The clamp
 // is on the inner text span; the tooltip anchors to the link around it.
 function showNameTooltip(event: Event, row: Row): void {

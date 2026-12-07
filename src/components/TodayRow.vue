@@ -168,7 +168,7 @@ function openNote(): void {
 					· <span>{{ goalLine.progress }}</span>
 				</template>
 				<template v-if="goalLine.state">
-					· <span :class="goalLine.needed && $style.goalNeeded">{{ goalLine.state }}</span>
+					· <span :class="goalLine.needed && [$style.goalNeeded, $style.stateNeeded]">{{ goalLine.state }}</span>
 				</template>
 				<template v-if="goalLine.streak">
 					· <span>{{ goalLine.streak }}</span>
@@ -586,5 +586,10 @@ function openNote(): void {
 /* The only coloured state, as the widget's Streak number */
 .goalNeeded {
 	color: var(--color-primary-element);
+}
+
+/* "Needed today" itself is bold as well */
+.stateNeeded {
+	font-weight: bold;
 }
 </style>

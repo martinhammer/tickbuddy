@@ -501,9 +501,26 @@ export function goalLineText(parts: GoalLineParts): string {
 }
 
 /**
- * The goal's line in a Journal header's title: the sentence and the state as
- * Today writes it, "At least 5 times per week · Needed today", "Between 70
- * and 72 kg on average per week · On target so far".
+ * The sentence and the state as Today's goal line writes them, joined with
+ * " · ": "At least 5 times per week · Needed today", "At most 16 per week · 16
+ * under the limit", "Between 70.0 and 72.0 kg on average per week · On target
+ * so far". No period is added; a state that has its own keeps it ("Met this
+ * week", "No entries yet this week"). The sentence alone when there is no state.
+ *
+ * @param stats the goal's entry in the stats
+ * @param version the goal version
+ * @param track the goal's track
+ * @param today the local date as YYYY-MM-DD
+ * @param locale a BCP 47 tag; the user's locale unless testing
+ */
+export function goalSummary(stats: GoalStats, version: GoalFields, track: Track, today: string, locale: string = userLocale): string {
+	const parts = goalLineParts(stats, version, track, today, locale)
+	return [parts.sentence, parts.state].filter(p => p !== '').join(' · ')
+}
+
+/**
+ * The goal's line in a Journal header's title, the target written as text:
+ * "◎ At least 5 times per week · Needed today" (`goalSummary`).
  *
  * @param stats the goal's entry in the stats
  * @param version the goal version
@@ -512,16 +529,14 @@ export function goalLineText(parts: GoalLineParts): string {
  * @param locale a BCP 47 tag; the user's locale unless testing
  */
 export function journalGoalTitle(stats: GoalStats, version: GoalFields, track: Track, today: string, locale: string = userLocale): string {
-	const parts = goalLineParts(stats, version, track, today, locale)
-	return [parts.sentence, parts.state].filter(p => p !== '').join(' · ')
+	return `◎ ${goalSummary(stats, version, track, today, locale)}`
 }
 
 /**
- * The widget's goal state as it stands alone: `line` for the name's tooltip,
- * after the target ("Needed today", "Met this week", "2 under the limit this
- * week", "1 more by Sunday", "6 to 16 more by 28 Feb", "On target this week",
- * "On target so far this week", "0.6 kg over so far this week"), and `label`
- * in words for the link's aria-label ("Goal: needed today").
+ * The widget's goal: `line` for the name's tooltip, after the target icon
+ * ("At most 16 per week · 16 under the limit", `goalSummary`), and `label` in
+ * words for the link's aria-label, after the name ("Goal: at most 16 per week,
+ * 16 under the limit").
  *
  * @param stats the goal's entry in the stats
  * @param version the goal version
@@ -530,32 +545,12 @@ export function journalGoalTitle(stats: GoalStats, version: GoalFields, track: T
  * @param locale a BCP 47 tag; the user's locale unless testing
  */
 export function widgetGoalText(stats: GoalStats, version: GoalFields, track: Track, today: string, locale: string = userLocale): { line: string, label: string } {
-	const text = widgetGoalState(stats, version, track, today, locale)
-	return text === ''
-		? { line: 'Goal', label: 'Goal' }
-		: { line: capitalise(text), label: `Goal: ${text}` }
-}
-
-// The state alone, lower case first: "needed today", "2 under the limit this week"
-function widgetGoalState(stats: GoalStats, version: GoalFields, track: Track, today: string, locale: string): string {
-	if (stats.state === 'neededToday') return 'needed today'
-	const span = periodSpan(version.period)
-	let text: string
-	switch (stats.state) {
-	case 'inProgress':
-	case 'atLimit':
-	case 'overLimit':
-		text = `${lowerFirst(stateText(stats, version, track, today, locale))} ${span}`
-		break
-	case 'onTrack': {
-		const state = stateText(stats, version, track, today, locale)
-		text = state.endsWith(' under the limit') ? `${state} ${span}` : state
-		break
+	const parts = goalLineParts(stats, version, track, today, locale)
+	const words = [parts.sentence, parts.state].filter(p => p !== '').map(lowerFirst).join(', ')
+	return {
+		line: goalSummary(stats, version, track, today, locale),
+		label: `Goal: ${words}`,
 	}
-	default:
-		text = lowerFirst(stateText(stats, version, track, today, locale))
-	}
-	return text
 }
 
 // --- The Goal tab ---

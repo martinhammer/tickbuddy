@@ -273,40 +273,37 @@ describe('Today\'s goal line', () => {
 describe('the Journal', () => {
 	const today = '2026-12-05'
 
-	it('titles the goal with its sentence and state', () => {
-		expect(journalGoalTitle(stats({ state: 'neededToday' }), goal({ value: 5 }), yesNo, today, L)).toBe('At least 5 times per week · Needed today')
-		expect(journalGoalTitle(stats({ progress: 13, remaining: 2 }), goal({ comparison: 'atMost', value: 15 }), counter, today, L)).toBe('At most 15 per week · 2 under the limit')
-		expect(journalGoalTitle(stats({ state: 'met', progress: 4 }), goal({ value: 4 }), yesNo, today, L)).toBe('At least 4 times per week · Met this week')
-		expect(journalGoalTitle(stats({ state: 'inProgress', progress: 71.4 }), goal({ comparison: 'between', value: 70, value2: 72, aggregate: 'average' }), kg, today, L)).toBe('Between 70.0 and 72.0 kg on average per week · On target so far')
-		expect(journalGoalTitle(stats({ state: 'inProgress', progress: 70.8 }), goal({ aggregate: 'average', value: 72 }), kg, today, L)).toBe('At least 72.0 kg on average per week · 1.2 kg under so far')
+	it('titles the goal with the target, its sentence and its state', () => {
+		expect(journalGoalTitle(stats({ state: 'neededToday' }), goal({ value: 5 }), yesNo, today, L)).toBe('◎ At least 5 times per week · Needed today')
+		expect(journalGoalTitle(stats({ progress: 13, remaining: 2 }), goal({ comparison: 'atMost', value: 15 }), counter, today, L)).toBe('◎ At most 15 per week · 2 under the limit')
+		expect(journalGoalTitle(stats({ state: 'met', progress: 4 }), goal({ value: 4 }), yesNo, today, L)).toBe('◎ At least 4 times per week · Met this week')
+		expect(journalGoalTitle(stats({ state: 'inProgress', progress: 71.4 }), goal({ comparison: 'between', value: 70, value2: 72, aggregate: 'average' }), kg, today, L)).toBe('◎ Between 70.0 and 72.0 kg on average per week · On target so far')
+		expect(journalGoalTitle(stats({ state: 'inProgress', progress: 70.8 }), goal({ aggregate: 'average', value: 72 }), kg, today, L)).toBe('◎ At least 72.0 kg on average per week · 1.2 kg under so far')
 	})
 })
 
 describe('the widget', () => {
 	const today = '2026-12-05'
 
+	// The tooltip's line after the target, then the aria-label's words after "Goal: "
 	it.each([
-		[stats({ state: 'neededToday' }), goal(), yesNo, 'needed today'],
-		[stats({ state: 'met' }), goal(), yesNo, 'met this week'],
-		[stats({ progress: 13, remaining: 2 }), goal({ comparison: 'atMost', value: 15 }), counter, '2 under the limit this week'],
-		[stats({ period: { from: '2026-12-01', to: '2026-12-31' }, progress: 83, remaining: 17 }), goal({ value: 100, period: { unit: 'month', count: 1 } }), counter, '17 more by 31 Dec'],
-		[stats({ period: { from: '2026-12-01', to: '2027-02-28' }, progress: 4, remaining: 6 }), goal({ comparison: 'between', value: 10, value2: 20, period: { unit: 'month', count: 3 } }), counter, '6 to 16 more by 28 Feb 2027'],
-		[stats({ state: 'atLimit', progress: 3 }), goal({ comparison: 'exactly', value: 3 }), yesNo, 'on target this week'],
-		[stats({ progress: 2, remaining: 1 }), goal(), yesNo, '1 more by Sunday'],
-		[stats({ state: 'cantBeMet' }), goal(), yesNo, 'can\'t be met this week'],
-		[stats({ state: 'atLimit', progress: 15 }), goal({ comparison: 'atMost', value: 15 }), counter, 'at the limit this week'],
-		[stats({ state: 'overLimit', progress: 16 }), goal({ comparison: 'atMost', value: 15 }), counter, '1 over the limit this week'],
-		[stats({ state: 'noEntries', progress: null }), goal({ aggregate: 'average' }), kg, 'no entries yet this week'],
-		[stats({ state: 'inProgress', progress: 71.4 }), goal({ comparison: 'between', value: 70, value2: 72, aggregate: 'average' }), kg, 'on target so far this week'],
-		[stats({ state: 'inProgress', progress: 72.6 }), goal({ comparison: 'atMost', value: 72, aggregate: 'average' }), kg, '0.6 kg over so far this week'],
-		[stats({ state: 'inProgress', progress: 70.8 }), goal({ value: 72, aggregate: 'average', period: { unit: 'month', count: 1 } }), kg, '1.2 kg under so far this month'],
-	])('state %#: %s', (s, fields, track, expected) => {
-		expect(widgetGoalText(s, fields, track, today, L)).toEqual({
-			line: expected.charAt(0).toUpperCase() + expected.slice(1),
-			label: `Goal: ${expected}`,
-		})
+		[stats({ state: 'neededToday' }), goal(), yesNo, 'At least 3 times per week · Needed today', 'at least 3 times per week, needed today'],
+		[stats({ state: 'met' }), goal(), yesNo, 'At least 3 times per week · Met this week', 'at least 3 times per week, met this week'],
+		[stats({ progress: 0, remaining: 16 }), goal({ comparison: 'atMost', value: 16 }), counter, 'At most 16 per week · 16 under the limit', 'at most 16 per week, 16 under the limit'],
+		[stats({ period: { from: '2026-12-01', to: '2026-12-31' }, progress: 83, remaining: 17 }), goal({ value: 100, period: { unit: 'month', count: 1 } }), counter, 'At least 100 per month · 17 more by 31 Dec', 'at least 100 per month, 17 more by 31 Dec'],
+		[stats({ period: { from: '2026-12-01', to: '2027-02-28' }, progress: 4, remaining: 6 }), goal({ comparison: 'between', value: 10, value2: 20, period: { unit: 'month', count: 3 } }), counter, 'Between 10 and 20 per 3 months · 6 to 16 more by 28 Feb 2027', 'between 10 and 20 per 3 months, 6 to 16 more by 28 Feb 2027'],
+		[stats({ state: 'atLimit', progress: 3 }), goal({ comparison: 'exactly', value: 3 }), yesNo, 'Exactly 3 times per week · On target', 'exactly 3 times per week, on target'],
+		[stats({ progress: 2, remaining: 1 }), goal(), yesNo, 'At least 3 times per week · 1 more by Sunday', 'at least 3 times per week, 1 more by Sunday'],
+		[stats({ state: 'cantBeMet' }), goal(), yesNo, 'At least 3 times per week · Can\'t be met this week', 'at least 3 times per week, can\'t be met this week'],
+		[stats({ state: 'atLimit', progress: 15 }), goal({ comparison: 'atMost', value: 15 }), counter, 'At most 15 per week · At the limit', 'at most 15 per week, at the limit'],
+		[stats({ state: 'overLimit', progress: 16 }), goal({ comparison: 'atMost', value: 15 }), counter, 'At most 15 per week · 1 over the limit', 'at most 15 per week, 1 over the limit'],
+		[stats({ state: 'noEntries', progress: null }), goal({ aggregate: 'average' }), kg, 'At least 3.0 kg on average per week · No entries yet this week', 'at least 3.0 kg on average per week, no entries yet this week'],
+		[stats({ state: 'inProgress', progress: 71.4 }), goal({ comparison: 'between', value: 70, value2: 72, aggregate: 'average' }), kg, 'Between 70.0 and 72.0 kg on average per week · On target so far', 'between 70.0 and 72.0 kg on average per week, on target so far'],
+		[stats({ state: 'inProgress', progress: 72.6 }), goal({ comparison: 'atMost', value: 72, aggregate: 'average' }), kg, 'At most 72.0 kg on average per week · 0.6 kg over so far', 'at most 72.0 kg on average per week, 0.6 kg over so far'],
+		[stats({ state: 'inProgress', progress: 70.8 }), goal({ value: 72, aggregate: 'average', period: { unit: 'month', count: 1 } }), kg, 'At least 72.0 kg on average per month · 1.2 kg under so far', 'at least 72.0 kg on average per month, 1.2 kg under so far'],
+	])('state %#: %s', (s, fields, track, line, words) => {
+		expect(widgetGoalText(s, fields, track, today, L)).toEqual({ line, label: `Goal: ${words}` })
 	})
-
 })
 
 describe('dates and periods', () => {
