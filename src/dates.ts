@@ -84,6 +84,25 @@ export function fmtDayLabel(ds: string, today: string): string {
 		: fmtDate(ds)
 }
 
+/**
+ * A coming day as goal lines name it after "by" and "ending": "today",
+ * "tomorrow", then the weekday within six days ("Wednesday"), then the date
+ * ("17 Dec", with the year outside this one: "3 Jan 2027").
+ *
+ * @param ds the day as YYYY-MM-DD, not before today
+ * @param today the local date as YYYY-MM-DD
+ * @param locale a BCP 47 tag; the user's locale unless testing
+ */
+export function comingDayName(ds: string, today: string, locale: string = userLocale): string {
+	if (ds <= today) return 'today'
+	if (ds === addDays(today, 1)) return 'tomorrow'
+	const date = parseDateStr(ds)
+	if (ds <= addDays(today, 6)) return new Intl.DateTimeFormat(locale, { weekday: 'long' }).format(date)
+	const options: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' }
+	if (ds.slice(0, 4) !== today.slice(0, 4)) options.year = 'numeric'
+	return new Intl.DateTimeFormat(locale, options).format(date)
+}
+
 // Weekend days from the user's Nextcloud locale, as ISO day numbers (1=Mon … 7=Sun).
 // Chromium has the weekInfo property, Firefox the getWeekInfo() method; Saturday
 // and Sunday when neither is there.

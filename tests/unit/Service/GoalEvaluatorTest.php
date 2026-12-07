@@ -294,6 +294,177 @@ final class GoalEvaluatorTest extends TestCase {
 		$this->assertNull($g['current']);
 	}
 
+	// --- N days ---
+
+	public function testNDaysCountInBlocksFromSince(): void {
+		// Since Wednesday 2 Dec, 3 days each: 2 to 4 Dec (2 ticks, met), 5 to 7 Dec (open)
+		$values = self::ticks(['2026-12-02', '2026-12-04', '2026-12-05']);
+		$g = self::evaluate($values, [['value' => 2, 'unit' => 'day', 'count' => 3, 'since' => '2026-12-02']], '2026-12-06');
+
+		$this->assertSame(['from' => '2026-12-05', 'to' => '2026-12-07'], $g['period']);
+		$this->assertSame('onTrack', $g['state']);
+		$this->assertSame(1, $g['progress']);
+		$this->assertSame(1, $g['remaining']);
+		$this->assertSame(2, $g['daysLeft']);
+		$this->assertSame(1, $g['periodsMet']);
+		$this->assertSame(1, $g['periodsEvaluated']);
+		$this->assertSame(self::goalRun(true, 1, '2026-12-02', '2026-12-04'), $g['current']);
+	}
+
+	public function testNDaysDontFollowTheFirstDayOfTheWeek(): void {
+		$v = [['value' => 2, 'unit' => 'day', 'count' => 3, 'since' => '2026-12-02']];
+
+		$this->assertSame(['from' => '2026-12-05', 'to' => '2026-12-07'], self::evaluate([], $v, '2026-12-06', 'boolean', 0)['period']);
+		$this->assertSame(['from' => '2026-12-05', 'to' => '2026-12-07'], self::evaluate([], $v, '2026-12-06', 'boolean', 6)['period']);
+	}
+
+	public function testNDaysAreNeededTodayAndCantBeMetByTheDaysLeft(): void {
+		$v = [['value' => 2, 'unit' => 'day', 'count' => 3, 'since' => '2026-12-02']];
+
+		// Block 5 to 7 Dec, nothing ticked: 2 needed in 2 days on the 6th, 1 day left on the 7th
+		$sixth = self::evaluate([], $v, '2026-12-06', 'boolean', self::MONDAY, null, '2026-12-06');
+		$seventh = self::evaluate([], $v, '2026-12-07');
+
+		$this->assertSame('neededToday', $sixth['state']);
+		$this->assertTrue($sixth['neededAtDayStart']);
+		$this->assertSame('cantBeMet', $seventh['state']);
+	}
+
+	public function testAGoalStreakOfNDaysCountsBlocks(): void {
+		// 1 time per 2 days since Monday 23 Nov: 23-24, 25-26, 27-28 met, 29-30 missed, 1-2 Dec met, 3-4 open
+		$values = self::ticks(['2026-11-24', '2026-11-25', '2026-11-28', '2026-12-01']);
+		$g = self::evaluate($values, [['value' => 1, 'unit' => 'day', 'count' => 2, 'since' => '2026-11-23']], '2026-12-03');
+
+		$this->assertSame(['from' => '2026-12-03', 'to' => '2026-12-04'], $g['period']);
+		$this->assertSame(self::goalRun(true, 1, '2026-12-01', '2026-12-02'), $g['current']);
+		$this->assertSame(self::goalRun(true, 3, '2026-11-23', '2026-11-28'), $g['longestStreak']);
+		$this->assertSame(4, $g['periodsMet']);
+		$this->assertSame(5, $g['periodsEvaluated']);
+	}
+
+	public function testSevenDaysCountFromSinceNotTheWeek(): void {
+		// Since Wednesday 25 Nov: 25 Nov to 1 Dec, then 2 to 8 Dec, whatever the first day of the week
+		$values = self::ticks(['2026-11-30', '2026-12-01', '2026-12-02']);
+		$g = self::evaluate($values, [['value' => 2, 'unit' => 'day', 'count' => 7, 'since' => '2026-11-25']], '2026-12-03');
+
+		$this->assertSame(['from' => '2026-12-02', 'to' => '2026-12-08'], $g['period']);
+		$this->assertSame(1, $g['periodsMet']);
+		$this->assertSame(1, $g['progress']);
+	}
+
+	public function testAnNDayVersionEndedMidBlockCutsItShort(): void {
+		$values = self::ticks(['2026-12-02', '2026-12-03', '2026-12-05', '2026-12-06']);
+		$g = self::evaluate($values, [['value' => 2, 'unit' => 'day', 'count' => 3, 'since' => '2026-12-02', 'until' => '2026-12-06']], '2026-12-07');
+
+		$this->assertNull($g['period']);
+		$this->assertSame([['id' => 1, 'periodsMet' => 1, 'periodsEvaluated' => 1]], $g['versions']);
+	}
+
+	public function testANumberAverageOnNDays(): void {
+		// 2 to 4 Dec: 70.0 and 73.0 average 71.5 (met); 5 to 7 Dec: no entries (no result); 8 to 10 Dec open
+		$values = ['2026-12-02' => 70000, '2026-12-04' => 73000, '2026-12-08' => 74250];
+		$v = [['comparison' => 'between', 'value' => 70000, 'value2' => 72000, 'aggregate' => 'average', 'unit' => 'day', 'count' => 3, 'since' => '2026-12-02']];
+		$g = self::evaluate($values, $v, '2026-12-08', 'number', self::MONDAY, 1);
+
+		$this->assertSame(1, $g['periodsMet']);
+		$this->assertSame(1, $g['periodsEvaluated']);
+		$this->assertSame('inProgress', $g['state']);
+		$this->assertSame(74.3, $g['progress']);
+		$this->assertSame(self::goalRun(true, 1, '2026-12-02', '2026-12-04'), $g['current']);
+	}
+
+	public function testANumberSumOnNDays(): void {
+		$values = ['2026-12-02' => 8000, '2026-12-03' => 13500, '2026-12-05' => 4250];
+		$g = self::evaluate($values, [['value' => 20000, 'aggregate' => 'sum', 'unit' => 'day', 'count' => 3, 'since' => '2026-12-02']], '2026-12-07', 'number');
+
+		$this->assertSame(1, $g['periodsMet']); // 2 to 4 Dec: 21.5
+		$this->assertSame(4.25, $g['progress']);
+		$this->assertSame(15.75, $g['remaining']);
+		$this->assertSame('neededToday', $g['state']); // the block's last day
+	}
+
+	public function testANewNDayGoalFromTodayCutsTheOldBlockAndCarriesTheGoalStreak(): void {
+		// 2 per 3 days since 29 Nov: 29 Nov to 1 Dec met, 2 to 4 Dec met; changed on 6 Dec,
+		// so 5 to 7 Dec is cut short, and the new blocks start on 6 Dec
+		$values = self::ticks(['2026-11-29', '2026-11-30', '2026-12-02', '2026-12-03', '2026-12-05', '2026-12-06']);
+		$versions = [
+			['id' => 30, 'value' => 2, 'unit' => 'day', 'count' => 3, 'periodType' => 'fixed', 'since' => '2026-11-29', 'until' => '2026-12-06'],
+			['id' => 41, 'value' => 1, 'unit' => 'day', 'count' => 3, 'periodType' => 'fixed', 'since' => '2026-12-06'],
+		];
+		$g = self::evaluate($values, $versions, '2026-12-07');
+
+		$this->assertSame(['from' => '2026-12-06', 'to' => '2026-12-08'], $g['period']);
+		$this->assertSame('met', $g['state']);
+		$this->assertSame([['id' => 30, 'periodsMet' => 2, 'periodsEvaluated' => 2], ['id' => 41, 'periodsMet' => 0, 'periodsEvaluated' => 0]], $g['versions']);
+		$this->assertSame(self::goalRun(true, 3, '2026-11-29', '2026-12-08'), $g['current']);
+	}
+
+	public function testANewNDayGoalFromTodayCutsNothingWhenTheOldBlockStartsToday(): void {
+		// Blocks 1 to 3 Dec, 4 to 6 Dec, 7 to 9 Dec: changed on 7 Dec, the old version ends on 6 Dec's block
+		$values = self::ticks(['2026-12-01', '2026-12-02', '2026-12-04', '2026-12-05']);
+		$versions = [
+			['id' => 30, 'value' => 2, 'unit' => 'day', 'count' => 3, 'since' => '2026-12-01', 'until' => '2026-12-07'],
+			['id' => 41, 'value' => 2, 'unit' => 'day', 'count' => 3, 'since' => '2026-12-07'],
+		];
+		$g = self::evaluate($values, $versions, '2026-12-07');
+
+		$this->assertSame(['from' => '2026-12-07', 'to' => '2026-12-09'], $g['period']);
+		$this->assertSame([['id' => 30, 'periodsMet' => 2, 'periodsEvaluated' => 2], ['id' => 41, 'periodsMet' => 0, 'periodsEvaluated' => 0]], $g['versions']);
+		$this->assertSame(self::goalRun(true, 2, '2026-12-01', '2026-12-06'), $g['current']);
+	}
+
+	public function testAnNDayGoalSetAgainAfterADayWithoutOneStartsAfresh(): void {
+		// Ended on 3 Dec (block 2 to 4 Dec cut short), set again on 6 Dec: 5 Dec had no goal
+		$values = self::ticks(['2026-11-29', '2026-11-30']);
+		$versions = [
+			['id' => 30, 'value' => 2, 'unit' => 'day', 'count' => 3, 'since' => '2026-11-29', 'until' => '2026-12-03'],
+			['id' => 41, 'value' => 2, 'unit' => 'day', 'count' => 3, 'since' => '2026-12-06'],
+		];
+		$g = self::evaluate($values, $versions, '2026-12-06');
+
+		$this->assertNull($g['current']);
+		$this->assertSame(self::goalRun(true, 1, '2026-11-29', '2026-12-01'), $g['longestStreak']);
+	}
+
+	public function testOneDayCalendarAndFixedAreEvaluatedAlikeAndCarryTheGoalStreak(): void {
+		$values = self::ticks(['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03']);
+		$calendar = self::evaluate($values, [['value' => 1, 'unit' => 'day', 'since' => '2026-11-30']], '2026-12-03');
+		$fixed = self::evaluate($values, [['value' => 1, 'unit' => 'day', 'periodType' => 'fixed', 'since' => '2026-11-30']], '2026-12-03');
+		$both = self::evaluate($values, [
+			['id' => 30, 'value' => 1, 'unit' => 'day', 'since' => '2026-11-30', 'until' => '2026-12-02'],
+			['id' => 41, 'value' => 1, 'unit' => 'day', 'periodType' => 'fixed', 'since' => '2026-12-02'],
+		], '2026-12-03');
+
+		$this->assertSame($calendar, $fixed);
+		$this->assertSame(self::goalRun(true, 4, '2026-11-30', '2026-12-03'), $both['current']);
+		$this->assertSame(3, $both['periodsMet']);
+	}
+
+	public function testAOneDayCalendarGoalFollowedByAOneDayFixedOneCarriesItsGoalStreak(): void {
+		// Met 30 Nov and 1 Dec as calendar, 2 Dec as fixed: one goal streak of 3, longest and counts over both
+		$values = self::ticks(['2026-11-30', '2026-12-01', '2026-12-02']);
+		$g = self::evaluate($values, [
+			['id' => 30, 'value' => 1, 'unit' => 'day', 'periodType' => 'calendar', 'since' => '2026-11-30', 'until' => '2026-12-02'],
+			['id' => 41, 'value' => 1, 'unit' => 'day', 'periodType' => 'fixed', 'since' => '2026-12-02'],
+		], '2026-12-03');
+
+		$this->assertSame(self::goalRun(true, 3, '2026-11-30', '2026-12-02'), $g['current']);
+		$this->assertSame(self::goalRun(true, 3, '2026-11-30', '2026-12-02'), $g['longestStreak']);
+		$this->assertSame([3, 3], [$g['periodsMet'], $g['periodsEvaluated']]);
+	}
+
+	public function testOneDayAndThreeDaysAreDifferentPeriods(): void {
+		$values = self::ticks(['2026-12-01', '2026-12-02', '2026-12-03']);
+		$versions = [
+			['id' => 30, 'value' => 1, 'unit' => 'day', 'since' => '2026-12-01', 'until' => '2026-12-04'],
+			['id' => 41, 'value' => 1, 'unit' => 'day', 'count' => 3, 'since' => '2026-12-04'],
+		];
+		$g = self::evaluate($values, $versions, '2026-12-04');
+
+		$this->assertNull($g['current']);
+		$this->assertSame(0, $g['periodsEvaluated']);
+	}
+
 	// --- Needed as the day began (the goal filter) ---
 
 	public function testADailyGoalTickedTodayWasStillNeededAtDayStart(): void {

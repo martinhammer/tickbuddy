@@ -33,15 +33,22 @@ final class GoalFieldsTest extends TestCase {
 			[['period' => ['type' => 'Calendar', 'unit' => 'week', 'count' => 1]], 'boolean', 'Unknown value "Calendar" for period type'],
 			[['period' => ['type' => ['calendar'], 'unit' => 'week', 'count' => 1]], 'boolean', 'Unknown value "["calendar"]" for period type'],
 			[['period' => ['type' => 'rolling', 'unit' => 'year']], 'boolean', 'Unknown value "rolling" for period type'],
+			// Calendar goes with weeks, months and 1 day, fixed with days
+			[['value' => 2, 'period' => ['type' => 'calendar', 'unit' => 'day', 'count' => 3]], 'boolean', 'Unknown value "calendar" for period type'],
+			[['period' => ['type' => 'fixed', 'unit' => 'week', 'count' => 1]], 'boolean', 'Unknown value "fixed" for period type'],
+			[['period' => ['type' => 'fixed', 'unit' => 'month', 'count' => 2]], 'boolean', 'Unknown value "fixed" for period type'],
 			[['period' => ['unit' => 'year']], 'boolean', 'Unknown value "year" for period unit'],
 			[['period' => 'week'], 'boolean', 'Unknown value "" for period unit'],
-			[['period' => ['unit' => 'week', 'count' => 100]], 'boolean', 'Periods can be 1 to 99 weeks or months'],
-			[['period' => ['unit' => 'month', 'count' => 0]], 'boolean', 'Periods can be 1 to 99 weeks or months'],
-			[['period' => ['unit' => 'week']], 'boolean', 'Periods can be 1 to 99 weeks or months'],
-			[['period' => ['unit' => 'day', 'count' => 2]], 'boolean', 'A day period has a count of 1'],
+			[['period' => ['unit' => 'week', 'count' => 100]], 'boolean', 'Periods can be 1 to 99 days, weeks or months'],
+			[['period' => ['unit' => 'month', 'count' => 0]], 'boolean', 'Periods can be 1 to 99 days, weeks or months'],
+			[['period' => ['unit' => 'week']], 'boolean', 'Periods can be 1 to 99 days, weeks or months'],
+			[['period' => ['unit' => 'day', 'count' => 100]], 'boolean', 'Periods can be 1 to 99 days, weeks or months'],
+			[['period' => ['unit' => 'day', 'count' => 0]], 'boolean', 'Periods can be 1 to 99 days, weeks or months'],
+			[['period' => ['unit' => 'day', 'count' => 'two']], 'boolean', 'Periods can be 1 to 99 days, weeks or months'],
 			[['aggregate' => 'median'], 'number', 'Unknown value "median" for aggregate'],
 			[[], 'number', 'Number goals need sum or average'],
 			[['aggregate' => 'sum', 'period' => ['unit' => 'day', 'count' => 1]], 'number', 'A goal per day is always an average'],
+			[['period' => ['unit' => 'day', 'count' => 2]], 'number', 'Number goals need sum or average'],
 			[['aggregate' => 'sum'], 'counter', 'aggregate is only for number tracks'],
 			[[], 'choice', 'Choice goals need at least one option'],
 			[['options' => [5]], 'choice', 'Choice tracks take the number of an option, from 1 to 4'],
@@ -51,6 +58,8 @@ final class GoalFieldsTest extends TestCase {
 			[['value' => 8], 'boolean', 'Yes/No and Choice goals take a whole number of days, 0 to 7 per week'],
 			[['value' => 15, 'period' => ['unit' => 'week', 'count' => 2]], 'boolean', 'Yes/No and Choice goals take a whole number of days, 0 to 14 per 2 weeks'],
 			[['value' => 2, 'period' => ['unit' => 'day']], 'boolean', 'Yes/No and Choice goals take a whole number of days, 0 to 1 per day'],
+			[['value' => 4, 'period' => ['unit' => 'day', 'count' => 3]], 'boolean', 'Yes/No and Choice goals take a whole number of days, 0 to 3 per 3 days'],
+			[['value' => 4, 'options' => [1], 'period' => ['unit' => 'day', 'count' => 3]], 'choice', 'Yes/No and Choice goals take a whole number of days, 0 to 3 per 3 days'],
 			[['value' => 1.5], 'boolean', 'Yes/No and Choice goals take a whole number of days, 0 to 7 per week'],
 			[['value' => -1], 'counter', 'Counter goals take a whole number, 0 or more'],
 			[['value' => '2147483648'], 'counter', 'Counter goals can be at most 2147483647'],
@@ -82,20 +91,61 @@ final class GoalFieldsTest extends TestCase {
 		$this->assertSame(['day', 1, 'average', 7000], [$fields->unit, $fields->count, $fields->aggregate, $fields->value]);
 	}
 
-	/**
-	 * @return list<array{mixed}>
-	 */
-	public static function calendarTypes(): array {
-		return [[null], [''], ['calendar']];
+	public function testNDays(): void {
+		$yesNo = self::parse(['value' => 3, 'period' => ['unit' => 'day', 'count' => '3']]);
+		$choice = self::parse(['value' => 99, 'options' => [2], 'period' => ['unit' => 'day', 'count' => 99]], 'choice');
+
+		$this->assertSame(['day', 3, 3], [$yesNo->unit, $yesNo->count, $yesNo->value]);
+		$this->assertSame([99, 99], [$choice->count, $choice->value]);
+	}
+
+	public function testANumberOnNDaysTakesSumOrAverageAndOneDayStaysAnAverage(): void {
+		$sum = self::parse(['value' => 20, 'aggregate' => 'sum', 'period' => ['unit' => 'day', 'count' => 3]], 'number');
+		$average = self::parse(['value' => 70, 'aggregate' => 'average', 'period' => ['unit' => 'day', 'count' => 2]], 'number');
+		$oneDay = self::parse(['value' => 70, 'period' => ['unit' => 'day', 'count' => 1]], 'number');
+
+		$this->assertSame(['sum', 'average', 'average'], [$sum->aggregate, $average->aggregate, $oneDay->aggregate]);
 	}
 
 	/**
-	 * @dataProvider calendarTypes
+	 * @return list<array{array<string, mixed>, string}>
 	 */
-	public function testAPeriodTypeMissingOrCalendarIsCalendar(mixed $type): void {
-		$period = $type === null ? self::WEEK : self::WEEK + ['type' => $type];
+	public static function periodTypes(): array {
+		return [
+			// Missing or empty: fixed for 2 or more days, calendar otherwise
+			[self::WEEK, 'calendar'],
+			[self::WEEK + ['type' => ''], 'calendar'],
+			[['unit' => 'month', 'count' => 3], 'calendar'],
+			[['unit' => 'day'], 'calendar'],
+			[['unit' => 'day', 'count' => 1], 'calendar'],
+			[['unit' => 'day', 'count' => 3], 'fixed'],
+			[['unit' => 'day', 'count' => 7, 'type' => ''], 'fixed'],
+			// Sent, where it fits; 1 day takes either
+			[self::WEEK + ['type' => 'calendar'], 'calendar'],
+			[['unit' => 'day', 'count' => 1, 'type' => 'calendar'], 'calendar'],
+			[['unit' => 'day', 'count' => 1, 'type' => 'fixed'], 'fixed'],
+			[['unit' => 'day', 'count' => 3, 'type' => 'fixed'], 'fixed'],
+		];
+	}
 
-		$this->assertSame('calendar', self::parse(['period' => $period])->periodType);
+	/**
+	 * @dataProvider periodTypes
+	 * @param array<string, mixed> $period
+	 */
+	public function testThePeriodType(array $period, string $expected): void {
+		$this->assertSame($expected, self::parse(['value' => 1, 'period' => $period])->periodType);
+	}
+
+	public function testAFixWithoutATypeKeepsItsOwnWhenItStillFits(): void {
+		$parse = fn (array $period, string $keep): string => GoalFields::parse(['comparison' => 'atLeast', 'value' => 1, 'period' => $period], 'boolean', 1, false, 0, $keep)->periodType;
+
+		$this->assertSame('fixed', $parse(['unit' => 'day', 'count' => 1], 'fixed'));
+		$this->assertSame('calendar', $parse(['unit' => 'day', 'count' => 1], 'calendar'));
+		// It no longer fits: the default for the new period
+		$this->assertSame('calendar', $parse(self::WEEK, 'fixed'));
+		$this->assertSame('fixed', $parse(['unit' => 'day', 'count' => 3], 'calendar'));
+		// A type sent wins
+		$this->assertSame('calendar', $parse(['unit' => 'day', 'count' => 1, 'type' => 'calendar'], 'fixed'));
 	}
 
 	public function testNumberValuesAreRoundedToTheTracksDecimals(): void {

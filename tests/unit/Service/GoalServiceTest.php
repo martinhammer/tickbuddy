@@ -211,6 +211,39 @@ final class GoalServiceTest extends TestCase {
 		$this->assertSame(['type' => 'calendar', 'unit' => 'month', 'count' => 1], $calendar->toWire('number')['versions'][0]['period']);
 	}
 
+	public function testAMissingPeriodTypeIsFixedFromTwoDays(): void {
+		$threeDays = $this->service->create(self::USER, 1, ['comparison' => 'atLeast', 'value' => 2, 'period' => ['unit' => 'day', 'count' => 3]], null);
+		$oneDay = $this->service->create(self::USER, 2, ['comparison' => 'atLeast', 'value' => 7, 'period' => ['unit' => 'day']], null);
+
+		$this->assertSame(['type' => 'fixed', 'unit' => 'day', 'count' => 3], $threeDays->toWire('boolean')['versions'][0]['period']);
+		$this->assertSame('calendar', $oneDay->versions[0]->getPeriodType());
+	}
+
+	public function testAFixWithoutAPeriodTypeKeepsTheVersionsOwn(): void {
+		$record = $this->service->create(self::USER, 1, ['comparison' => 'atLeast', 'value' => 1, 'period' => ['type' => 'fixed', 'unit' => 'day', 'count' => 1]], '2026-11-02');
+		$goal = $record->goal->getId();
+		$versionId = $record->versions[0]->getId();
+
+		$kept = $this->service->fixVersion(self::USER, $goal, $versionId, ['comparison' => 'exactly', 'value' => 1, 'period' => ['unit' => 'day', 'count' => 1]]);
+		$this->assertSame('fixed', $kept->versions[0]->getPeriodType());
+
+		// To a week, where fixed doesn't fit: calendar
+		$week = $this->service->fixVersion(self::USER, $goal, $versionId, self::WEEKLY);
+		$this->assertSame('calendar', $week->versions[0]->getPeriodType());
+	}
+
+	public function testAPeriodTypeThatDoesntFitTheUnitIsRefusedWithNothingSaved(): void {
+		$calendarDays = ['comparison' => 'atLeast', 'value' => 2, 'period' => ['type' => 'calendar', 'unit' => 'day', 'count' => 3]];
+		$fixedWeek = ['comparison' => 'atLeast', 'value' => 3, 'period' => ['type' => 'fixed', 'unit' => 'week', 'count' => 1]];
+		$this->assertInvalid(fn () => $this->service->create(self::USER, 1, $calendarDays, null), 'Unknown value "calendar" for period type');
+		$this->assertInvalid(fn () => $this->service->create(self::USER, 1, $fixedWeek, null), 'Unknown value "fixed" for period type');
+		$this->assertSame([[], []], [$this->goals, $this->versions]);
+
+		$record = $this->service->create(self::USER, 1, self::WEEKLY, '2026-11-02');
+		$this->assertInvalid(fn () => $this->service->fixVersion(self::USER, $record->goal->getId(), $record->versions[0]->getId(), $fixedWeek), 'Unknown value "fixed" for period type');
+		$this->assertSame('calendar', $record->versions[0]->getPeriodType());
+	}
+
 	public function testAnotherPeriodTypeIsRefusedWithNothingSaved(): void {
 		$rolling = ['comparison' => 'atLeast', 'value' => 3, 'period' => ['type' => 'rolling', 'unit' => 'week', 'count' => 1]];
 		$this->assertInvalid(fn () => $this->service->create(self::USER, 1, $rolling, null), 'Unknown value "rolling" for period type');

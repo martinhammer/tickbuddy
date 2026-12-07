@@ -11,6 +11,7 @@ import {
 	goalRunTooltip,
 	goalSentence,
 	goalStreakText,
+	goalSummary,
 	hasFinishedPeriod,
 	metCardLabel,
 	newGoalOptionLabel,
@@ -21,6 +22,7 @@ import {
 	progressText,
 	readDraft,
 	sameGoal,
+	samePeriod,
 	sinceText,
 	startDateHint,
 	stateText,
@@ -28,6 +30,8 @@ import {
 	versionResultText,
 	weekStartOf,
 	journalGoalTitle,
+	periodRangeText,
+	thisPeriodText,
 	widgetGoalText,
 } from './goals.ts'
 import type { GoalFields, GoalPeriod, GoalStats, GoalVersion, Run, Track } from './types.ts'
@@ -100,6 +104,9 @@ describe('goalSentence', () => {
 		[km, goal({ value: 100, aggregate: 'sum', period: { unit: 'month', count: 1 } }), 'At least 100 km in total per month'],
 		[plainNumber, goal({ comparison: 'atMost', value: 10, aggregate: 'sum' }), 'At most 10 in total per week'],
 		[hours, goal({ value: 7, aggregate: 'average', period: { unit: 'day', count: 1 } }), 'At least 7 h per day'],
+		[yesNo, goal({ value: 2, period: { unit: 'day', count: 3 } }), 'At least 2 times per 3 days'],
+		[km, goal({ value: 20, aggregate: 'sum', period: { unit: 'day', count: 3 } }), 'At least 20 km in total per 3 days'],
+		[kg, goal({ comparison: 'between', value: 70, value2: 72, aggregate: 'average', period: { unit: 'day', count: 2 } }), 'Between 70.0 and 72.0 kg on average per 2 days'],
 		[kg, goal({ comparison: 'between', value: 70, value2: 72, aggregate: 'average' }), 'Between 70.0 and 72.0 kg on average per week'],
 		[kg, goal({ comparison: 'atMost', value: 72, aggregate: 'average' }), 'At most 72.0 kg on average per week'],
 		[mood, goal({ value: 5, options: [3, 4, 5] }), 'At least 5 times "OK", "Good" or "Great" per week'],
@@ -128,6 +135,9 @@ describe('periods in words', () => {
 		expect(periodSpan({ unit: 'month', count: 1 })).toBe('this month')
 		expect(periodSpan({ unit: 'week', count: 2 })).toBe('these 2 weeks')
 		expect(periodSpan({ unit: 'month', count: 3 })).toBe('these 3 months')
+		expect(periodSpan({ unit: 'day', count: 3 })).toBe('these 3 days')
+		expect(metCardLabel({ unit: 'day', count: 3 })).toBe('Periods met')
+		expect(goalStreakText(run(true, 4), { unit: 'day', count: 3 })).toBe('12-day goal streak')
 		expect(metCardLabel(WEEK)).toBe('Weeks met')
 		expect(metCardLabel({ unit: 'day', count: 1 })).toBe('Days met')
 		expect(metCardLabel({ unit: 'month', count: 1 })).toBe('Months met')
@@ -208,21 +218,21 @@ describe('Today\'s goal line', () => {
 	})
 
 	it.each([
-		[stats({ remaining: 2 }), goal(), yesNo, '2 more by Sunday'],
-		[stats({ remaining: 1, progress: 2 }), goal(), yesNo, '1 more by Sunday'],
+		[stats({ remaining: 2 }), goal(), yesNo, '2 more by tomorrow'],
+		[stats({ remaining: 1, progress: 2 }), goal(), yesNo, '1 more by tomorrow'],
 		[stats({ period: { from: '2026-12-01', to: '2026-12-31' }, remaining: 3 }), goal({ value: 4, period: { unit: 'month', count: 1 } }), yesNo, '3 more by 31 Dec'],
 		[stats({ period: { from: '2026-12-01', to: '2027-01-31' }, remaining: 3 }), goal({ value: 4, period: { unit: 'month', count: 2 } }), yesNo, '3 more by 31 Jan 2027'],
 		// Sums say "more by" as counts do, a Number with its unit
 		[stats({ period: { from: '2026-12-01', to: '2026-12-31' }, progress: 18, remaining: 82, daysLeft: 27 }), goal({ value: 100, aggregate: 'sum', period: { unit: 'month', count: 1 } }), km, '82 km more by 31 Dec'],
-		[stats({ progress: 18, remaining: 82, daysLeft: 1 }), goal({ value: 100, aggregate: 'sum' }), km, '82 km more by Sunday'],
-		[stats({ progress: 5, remaining: 3 }), goal({ value: 8 }), counter, '3 more by Sunday'],
+		[stats({ progress: 18, remaining: 82, daysLeft: 1 }), goal({ value: 100, aggregate: 'sum' }), km, '82 km more by tomorrow'],
+		[stats({ progress: 5, remaining: 3 }), goal({ value: 8 }), counter, '3 more by tomorrow'],
 		// Exactly below its value, and at it
-		[stats({ progress: 1, remaining: 2 }), goal({ comparison: 'exactly', value: 3 }), yesNo, '2 more by Sunday'],
+		[stats({ progress: 1, remaining: 2 }), goal({ comparison: 'exactly', value: 3 }), yesNo, '2 more by tomorrow'],
 		[stats({ state: 'atLimit', progress: 3, remaining: null }), goal({ comparison: 'exactly', value: 3 }), yesNo, 'On target'],
 		// Between, below its lower end: what's left to each end
 		[stats({ period: { from: '2026-12-01', to: '2027-02-28' }, progress: 4, remaining: 6 }), goal({ comparison: 'between', value: 10, value2: 20, period: { unit: 'month', count: 3 } }), counter, '6 to 16 more by 28 Feb 2027'],
 		[stats({ period: { from: '2026-12-01', to: '2027-02-28' }, progress: 4, remaining: 6 }), goal({ comparison: 'between', value: 10, value2: 20, aggregate: 'sum', period: { unit: 'month', count: 3 } }), km, '6 to 16 km more by 28 Feb 2027'],
-		[stats({ progress: 70.3, remaining: 29.7 }), goal({ comparison: 'between', value: 100, value2: 120.5, aggregate: 'sum' }), kg, '29.7 to 50.2 kg more by Sunday'],
+		[stats({ progress: 70.3, remaining: 29.7 }), goal({ comparison: 'between', value: 100, value2: 120.5, aggregate: 'sum' }), kg, '29.7 to 50.2 kg more by tomorrow'],
 		// Within an upper limit
 		[stats({ progress: 3, remaining: 1 }), goal({ comparison: 'between', value: 2, value2: 4 }), counter, '1 under the limit'],
 		[stats({ progress: 9, remaining: 6 }), goal({ comparison: 'atMost', value: 15 }), counter, '6 under the limit'],
@@ -270,6 +280,46 @@ describe('Today\'s goal line', () => {
 	})
 })
 
+describe('N-day goals name the block\'s last day', () => {
+	// Monday 7 Dec 2026, in the block Mon 7 to Wed 9 Dec
+	const today = '2026-12-07'
+	const threeDays: GoalPeriod = { unit: 'day', count: 3 }
+	const block = (fields: Partial<GoalStats> = {}) => stats({ period: { from: '2026-12-07', to: '2026-12-09' }, daysLeft: 3, ...fields })
+
+	it('after the progress, or after the state once met', () => {
+		expect(goalLineText(goalLineParts(block({ state: 'met', progress: 2, remaining: null }), goal({ value: 2, period: threeDays }), yesNo, today, L)))
+			.toBe('At least 2 times per 3 days · Met these 3 days, ending Wednesday')
+		expect(goalLineText(goalLineParts(block({ state: 'neededToday', progress: 0, remaining: 2, period: { from: '2026-12-06', to: '2026-12-08' } }), goal({ value: 2, period: threeDays }), yesNo, today, L)))
+			.toBe('At least 2 times per 3 days · 0 of 2 these 3 days, ending tomorrow · Needed today')
+		expect(goalLineText(goalLineParts(block({ state: 'cantBeMet', progress: 0, remaining: 2, period: { from: '2026-12-05', to: '2026-12-07' } }), goal({ value: 2, period: threeDays }), yesNo, today, L)))
+			.toBe('At least 2 times per 3 days · 0 of 2 these 3 days, ending today · Can\'t be met these 3 days')
+		expect(goalLineText(goalLineParts(block({ state: 'inProgress', progress: 71.4, remaining: null }), goal({ comparison: 'between', value: 70, value2: 72, aggregate: 'average', period: threeDays }), kg, today, L)))
+			.toBe('Between 70.0 and 72.0 kg on average per 3 days · 71.4 kg on average these 3 days, ending Wednesday · On target so far')
+	})
+
+	it('not when the state already says by when', () => {
+		expect(goalLineText(goalLineParts(block({ progress: 0, remaining: 2 }), goal({ value: 2, period: threeDays }), yesNo, today, L)))
+			.toBe('At least 2 times per 3 days · 0 of 2 these 3 days · 2 more by Wednesday')
+	})
+
+	it('N weeks and N months too, and never a plain day, week or month', () => {
+		expect(stateText(stats({ state: 'met', period: { from: '2026-12-07', to: '2026-12-20' } }), goal({ period: { unit: 'week', count: 2 } }), yesNo, today, L))
+			.toBe('Met these 2 weeks')
+		expect(goalSummary(stats({ state: 'met', period: { from: '2026-12-07', to: '2026-12-20' } }), goal({ period: { unit: 'week', count: 2 } }), yesNo, today, L))
+			.toBe('At least 3 times per 2 weeks · Met these 2 weeks, ending 20 Dec')
+		expect(goalSummary(stats({ state: 'met' }), goal(), yesNo, today, L)).toBe('At least 3 times per week · Met this week')
+	})
+
+	it('in the widget and the Journal', () => {
+		expect(widgetGoalText(block({ state: 'met', progress: 2 }), goal({ value: 2, period: threeDays }), yesNo, today, L))
+			.toEqual({ line: 'At least 2 times per 3 days · Met these 3 days, ending Wednesday', label: 'Goal: at least 2 times per 3 days, met these 3 days, ending Wednesday' })
+		expect(journalGoalTitle(block({ state: 'neededToday', progress: 0 }), goal({ value: 2, period: threeDays }), yesNo, today, L))
+			.toBe('◎ At least 2 times per 3 days · Needed today')
+		expect(journalGoalTitle(block({ progress: 0, remaining: 2 }), goal({ value: 2, period: threeDays }), yesNo, today, L))
+			.toBe('◎ At least 2 times per 3 days · 2 more by Wednesday')
+	})
+})
+
 describe('the Journal', () => {
 	const today = '2026-12-05'
 
@@ -293,7 +343,7 @@ describe('the widget', () => {
 		[stats({ period: { from: '2026-12-01', to: '2026-12-31' }, progress: 83, remaining: 17 }), goal({ value: 100, period: { unit: 'month', count: 1 } }), counter, 'At least 100 per month · 17 more by 31 Dec', 'at least 100 per month, 17 more by 31 Dec'],
 		[stats({ period: { from: '2026-12-01', to: '2027-02-28' }, progress: 4, remaining: 6 }), goal({ comparison: 'between', value: 10, value2: 20, period: { unit: 'month', count: 3 } }), counter, 'Between 10 and 20 per 3 months · 6 to 16 more by 28 Feb 2027', 'between 10 and 20 per 3 months, 6 to 16 more by 28 Feb 2027'],
 		[stats({ state: 'atLimit', progress: 3 }), goal({ comparison: 'exactly', value: 3 }), yesNo, 'Exactly 3 times per week · On target', 'exactly 3 times per week, on target'],
-		[stats({ progress: 2, remaining: 1 }), goal(), yesNo, 'At least 3 times per week · 1 more by Sunday', 'at least 3 times per week, 1 more by Sunday'],
+		[stats({ progress: 2, remaining: 1 }), goal(), yesNo, 'At least 3 times per week · 1 more by tomorrow', 'at least 3 times per week, 1 more by tomorrow'],
 		[stats({ state: 'cantBeMet' }), goal(), yesNo, 'At least 3 times per week · Can\'t be met this week', 'at least 3 times per week, can\'t be met this week'],
 		[stats({ state: 'atLimit', progress: 15 }), goal({ comparison: 'atMost', value: 15 }), counter, 'At most 15 per week · At the limit', 'at most 15 per week, at the limit'],
 		[stats({ state: 'overLimit', progress: 16 }), goal({ comparison: 'atMost', value: 15 }), counter, 'At most 15 per week · 1 over the limit', 'at most 15 per week, 1 over the limit'],
@@ -329,10 +379,22 @@ describe('dates and periods', () => {
 		expect(periodOf('2026-12-03', { unit: 'day', count: 1 }, '2026-07-20', MONDAY)).toEqual({ from: '2026-12-03', to: '2026-12-03' })
 	})
 
+	it('counts N days in blocks from since itself, whatever the week start', () => {
+		const threeDays: GoalPeriod = { unit: 'day', count: 3 }
+		expect(periodOf('2026-12-07', threeDays, '2026-12-07', MONDAY)).toEqual({ from: '2026-12-07', to: '2026-12-09' })
+		expect(periodOf('2026-12-10', threeDays, '2026-12-07', MONDAY)).toEqual({ from: '2026-12-10', to: '2026-12-12' })
+		expect(periodOf('2026-12-07', threeDays, '2026-12-02', 0)).toEqual({ from: '2026-12-05', to: '2026-12-07' })
+		// Across the DST change and the new year
+		expect(periodOf('2026-10-26', threeDays, '2026-10-24', MONDAY)).toEqual({ from: '2026-10-24', to: '2026-10-26' })
+		expect(periodOf('2027-01-01', { unit: 'day', count: 7 }, '2026-12-30', MONDAY)).toEqual({ from: '2026-12-30', to: '2027-01-05' })
+	})
+
 	it('knows when a version has a finished period', () => {
 		expect(hasFinishedPeriod(version({ since: '2026-11-30' }), '2026-12-03', MONDAY)).toBe(false)
 		expect(hasFinishedPeriod(version({ since: '2026-11-29' }), '2026-12-03', MONDAY)).toBe(true)
 		expect(hasFinishedPeriod(version({ since: '2026-12-03', period: { unit: 'day', count: 1 } }), '2026-12-03', MONDAY)).toBe(false)
+		expect(hasFinishedPeriod(version({ since: '2026-12-01', period: { unit: 'day', count: 3 } }), '2026-12-03', MONDAY)).toBe(false)
+		expect(hasFinishedPeriod(version({ since: '2026-12-01', period: { unit: 'day', count: 3 } }), '2026-12-04', MONDAY)).toBe(true)
 	})
 })
 
@@ -341,6 +403,17 @@ describe('the Goal tab', () => {
 		expect(sinceText(version(), MONDAY, L)).toBe('Since 30 Nov 2026 · weeks start Monday')
 		expect(sinceText(version(), 0, L)).toBe('Since 30 Nov 2026 · weeks start Sunday')
 		expect(sinceText(version({ period: { unit: 'month', count: 1 } }), MONDAY, L)).toBe('Since 30 Nov 2026')
+	})
+
+	it('names this period for counts of 2 or more', () => {
+		const today = '2026-12-07'
+		expect(thisPeriodText({ unit: 'day', count: 3 }, { from: '2026-12-07', to: '2026-12-09' }, today, L)).toBe('This period: Mon 7 to Wed 9 Dec')
+		expect(thisPeriodText({ unit: 'week', count: 2 }, { from: '2026-11-30', to: '2026-12-13' }, today, L)).toBe('This period: Mon 30 Nov to Sun 13 Dec')
+		expect(thisPeriodText({ unit: 'month', count: 3 }, { from: '2026-10-01', to: '2026-12-31' }, today, L)).toBe('This period: Thu 1 Oct to Thu 31 Dec')
+		expect(thisPeriodText(WEEK, { from: '2026-12-07', to: '2026-12-13' }, today, L)).toBe('')
+		expect(thisPeriodText({ unit: 'day', count: 3 }, null, today, L)).toBe('')
+		expect(periodRangeText('2026-12-30', '2027-01-01', today, L)).toBe('Wed 30 Dec 2026 to Fri 1 Jan 2027')
+		expect(periodRangeText('2027-01-04', '2027-01-06', today, L)).toBe('Mon 4 to Wed 6 Jan 2027')
 	})
 
 	it('dates and results of earlier goals', () => {
@@ -358,6 +431,7 @@ describe('the Goal tab', () => {
 	it('words the End goal confirm', () => {
 		expect(endGoalText('At least 3 times per week', WEEK)).toBe('Goal "At least 3 times per week" ends today. Earlier weeks keep their results; this week isn\'t evaluated.')
 		expect(endGoalText('At least 1 time per day', { unit: 'day', count: 1 })).toBe('Goal "At least 1 time per day" ends today. Earlier days keep their results; today isn\'t evaluated.')
+		expect(endGoalText('At least 2 times per 3 days', { unit: 'day', count: 3 })).toBe('Goal "At least 2 times per 3 days" ends today. Earlier periods keep their results; these 3 days aren\'t evaluated.')
 	})
 
 	it.each([
@@ -368,6 +442,8 @@ describe('the Goal tab', () => {
 		['2026-12-02', WEEK, 'The goal is evaluated from this week, Monday 30 Nov 2026.'],
 		['2026-12-02', { unit: 'month', count: 1 }, 'The goal is evaluated from this month, 1 Dec 2026.'],
 		['2026-12-02', { unit: 'day', count: 1 }, 'The goal is evaluated from today.'],
+		['2026-12-02', { unit: 'day', count: 3 }, 'The goal is evaluated in blocks of 3 days, starting Wed 2 Dec 2026.'],
+		['2026-11-23', { unit: 'day', count: 3 }, 'The goal is evaluated in blocks of 3 days, starting Mon 23 Nov 2026. Ticks from then on are included, so past days get results and a goal streak.'],
 	] as [string, GoalPeriod, string][])('start date hint %#', (date, period, expected) => {
 		expect(startDateHint(date, period, '2026-12-02', MONDAY, L)).toBe(expected)
 	})
@@ -383,18 +459,35 @@ describe('the Goal tab', () => {
 			expect(newGoalOptionLabel({ unit: 'month', count: 1 })).toBe('New goal from this month')
 			expect(newGoalOptionLabel({ unit: 'day', count: 1 })).toBe('New goal from today')
 			expect(newGoalOptionLabel({ unit: 'week', count: 2 })).toBe('New goal from these 2 weeks')
+			expect(newGoalOptionLabel({ unit: 'day', count: 3 })).toBe('New goal from today')
 		})
 
 		it.each([
 			[weekly, WEEK, 'Weeks up to 29 Nov 2026 keep their results. This week, from 30 Nov 2026, is evaluated with the new goal.'],
 			[weekly, { unit: 'month', count: 1 }, 'Weeks up to 29 Nov 2026 keep their results. The week from 30 Nov 2026 isn\'t evaluated. December 2026 is evaluated with the new goal, from 1 Dec 2026. The goal streak is reset, as the period changes.'],
 			[monthly, WEEK, 'Months up to November 2026 keep their results. December 2026 isn\'t evaluated. The week from 30 Nov 2026 is evaluated with the new goal. The goal streak is reset, as the period changes.'],
-			[daily, WEEK, 'Days up to 1 Dec 2026 keep their results. Today isn\'t evaluated. The week from 30 Nov 2026 is evaluated with the new goal. The goal streak is reset, as the period changes.'],
+			// Today starts the old day: nothing is cut short
+			[daily, WEEK, 'Days up to 1 Dec 2026 keep their results. The week from 30 Nov 2026 is evaluated with the new goal. The goal streak is reset, as the period changes.'],
 			[daily, { unit: 'day', count: 1 }, 'Days up to 1 Dec 2026 keep their results. Today is evaluated with the new goal.'],
+			// The type never counts: a 1-day fixed goal to a 1-day one keeps its goal streak
+			[version({ since: '2026-10-05', period: { type: 'fixed', unit: 'day', count: 1 } }), { unit: 'day', count: 1 }, 'Days up to 1 Dec 2026 keep their results. Today is evaluated with the new goal.'],
 			[weekly, { unit: 'week', count: 2 }, 'Weeks up to 29 Nov 2026 keep their results. The week from 30 Nov 2026 isn\'t evaluated. The 2 weeks from 30 Nov 2026 are evaluated with the new goal. The goal streak is reset, as the period changes.'],
 			[version({ since: '2026-11-16', period: { unit: 'week', count: 2 } }), { unit: 'week', count: 2 }, 'Weeks up to 29 Nov 2026 keep their results. These 2 weeks, from 30 Nov 2026, are evaluated with the new goal.'],
 		] as [GoalVersion, GoalPeriod, string][])('variant %#', (old, next, expected) => {
 			expect(newGoalOptionText(old, next, today, MONDAY, L)).toBe(expected)
+		})
+
+		it.each([
+			// Blocks 30 Nov to 2 Dec, 3 to 5 Dec, …: on Mon 7 Dec the block from 6 Dec is cut short
+			[version({ since: '2026-11-30', period: { unit: 'day', count: 3 } }), { unit: 'day', count: 3 }, 'Days up to 5 Dec 2026 keep their results. The 3 days from 6 Dec 2026 aren\'t evaluated. The 3 days from 7 Dec 2026 are evaluated with the new goal.'],
+			// The old block starts today: nothing is cut short
+			[version({ since: '2026-12-01', period: { unit: 'day', count: 3 } }), { unit: 'day', count: 3 }, 'Days up to 6 Dec 2026 keep their results. The 3 days from 7 Dec 2026 are evaluated with the new goal.'],
+			[version({ since: '2026-11-30', period: { unit: 'day', count: 3 } }), { unit: 'day', count: 1 }, 'Days up to 5 Dec 2026 keep their results. The 3 days from 6 Dec 2026 aren\'t evaluated. Today is evaluated with the new goal. The goal streak is reset, as the period changes.'],
+			[version({ since: '2026-11-30', period: { unit: 'day', count: 3 } }), WEEK, 'Days up to 5 Dec 2026 keep their results. The 3 days from 6 Dec 2026 aren\'t evaluated. The week from 7 Dec 2026 is evaluated with the new goal. The goal streak is reset, as the period changes.'],
+			// The old week starts today: nothing is cut short
+			[version({ since: '2026-11-25' }), { unit: 'day', count: 3 }, 'Weeks up to 6 Dec 2026 keep their results. The 3 days from 7 Dec 2026 are evaluated with the new goal. The goal streak is reset, as the period changes.'],
+		] as [GoalVersion, GoalPeriod, string][])('N days %#', (old, next, expected) => {
+			expect(newGoalOptionText(old, next, '2026-12-07', MONDAY, L)).toBe(expected)
 		})
 	})
 })
@@ -411,15 +504,22 @@ describe('the form', () => {
 		expect(errors).toEqual({})
 		expect(fields).toEqual(goal({ value: 5, options: [3, 4, 5] }))
 		expect(readDraft({ ...draftFrom(null, kg), value: '7', unit: 'day' }, kg, L).fields?.aggregate).toBe('average')
-		expect(readDraft({ ...draftFrom(null, counter), value: '3', unit: 'day', count: 'x' }, counter, L).fields?.period).toEqual({ unit: 'day', count: 1 })
+		expect(readDraft({ ...draftFrom(null, counter), value: '3', unit: 'day', count: '1' }, counter, L).fields?.period).toEqual({ unit: 'day', count: 1 })
+		// N days: counts up to N, a Number's sum or average as chosen
+		expect(readDraft({ ...draftFrom(null, yesNo), value: '3', unit: 'day', count: '3' }, yesNo, L).fields).toEqual(goal({ period: { unit: 'day', count: 3 } }))
+		expect(readDraft({ ...draftFrom(null, km), value: '20', unit: 'day', count: '3' }, km, L).fields?.aggregate).toBe('sum')
+		expect(readDraft({ ...draftFrom(null, km), value: '20', unit: 'day', count: '1' }, km, L).fields?.aggregate).toBe('average')
 	})
 
 	it.each([
 		[yesNo, { value: '8' }, 'value', 'Yes/No and Choice goals take a whole number of days, 0 to 7 per week'],
 		[yesNo, { value: '15', count: '2' }, 'value', 'Yes/No and Choice goals take a whole number of days, 0 to 14 per 2 weeks'],
 		[yesNo, { value: '0' }, 'value', 'At least starts at 1'],
-		[yesNo, { count: '100' }, 'count', 'Periods can be 1 to 99 weeks or months'],
-		[yesNo, { count: '' }, 'count', 'Periods can be 1 to 99 weeks or months'],
+		[yesNo, { count: '100' }, 'count', 'Periods can be 1 to 99 days, weeks or months'],
+		[yesNo, { count: '' }, 'count', 'Periods can be 1 to 99 days, weeks or months'],
+		[yesNo, { value: '4', unit: 'day', count: '3' }, 'value', 'Yes/No and Choice goals take a whole number of days, 0 to 3 per 3 days'],
+		[yesNo, { value: '2', unit: 'day', count: '1' }, 'value', 'Yes/No and Choice goals take a whole number of days, 0 to 1 per day'],
+		[yesNo, { unit: 'day', count: '100' }, 'count', 'Periods can be 1 to 99 days, weeks or months'],
 		[counter, { value: '-1' }, 'value', 'Counter goals take a whole number, 0 or more'],
 		[counter, { value: '2147483648' }, 'value', 'Counter goals can be at most 2147483647'],
 		[counter, { comparison: 'between', value: '4', value2: '' }, 'value2', 'Between needs two values'],
@@ -448,7 +548,11 @@ describe('the form', () => {
 		[kg, { value: 'ten' }, 'At least ten kg in total per week'],
 		[yesNo, { value: '3', count: '' }, 'At least 3 times per … weeks'],
 		[yesNo, { value: '3', count: '2' }, 'At least 3 times per 2 weeks'],
-		[yesNo, { value: '1', unit: 'day', count: '' }, 'At least 1 time per day'],
+		[yesNo, { value: '1', unit: 'day', count: '1' }, 'At least 1 time per day'],
+		[yesNo, { value: '1', unit: 'day', count: '' }, 'At least 1 time per … days'],
+		[yesNo, { value: '2', unit: 'day', count: '3' }, 'At least 2 times per 3 days'],
+		[kg, { value: '70', unit: 'day', count: '1', aggregate: 'sum' }, 'At least 70.0 kg per day'],
+		[kg, { value: '70', unit: 'day', count: '2', aggregate: 'sum' }, 'At least 70.0 kg in total per 2 days'],
 		[mood, { value: '2', options: [5, 3] }, 'At least 2 times "OK" or "Great" per week'],
 	] as [Track, Partial<ReturnType<typeof draftFrom>>, string][])('sentence as typed %#', (track, change, expected) => {
 		expect(draftSentence({ ...draftFrom(null, track), ...change }, track, L)).toBe(expected)
@@ -464,10 +568,24 @@ describe('the form', () => {
 		expect(draftMissing({ ...draftFrom(null, yesNo), value: '2', count: '' }, yesNo)).toBe(false)
 	})
 
+	it('compares periods by type, unit and count, 1 day alike', () => {
+		expect(samePeriod({ type: 'calendar', unit: 'day', count: 1 }, { type: 'fixed', unit: 'day', count: 1 })).toBe(true)
+		expect(samePeriod({ type: 'fixed', unit: 'day', count: 3 }, { unit: 'day', count: 3 })).toBe(true)
+		expect(samePeriod({ type: 'calendar', unit: 'week', count: 1 }, { unit: 'week', count: 1 })).toBe(true)
+		expect(samePeriod({ type: 'rolling', unit: 'week', count: 1 }, { type: 'calendar', unit: 'week', count: 1 })).toBe(false)
+		expect(samePeriod({ unit: 'day', count: 1 }, { unit: 'day', count: 3 })).toBe(false)
+	})
+
 	it('tells an unchanged goal', () => {
 		expect(sameGoal(goal({ value: 70.0 }), goal({ value: 70 }), kg)).toBe(true)
 		expect(sameGoal(goal(), goal({ value: 4 }), yesNo)).toBe(false)
 		expect(sameGoal(goal({ options: [1, 2] }), goal({ options: [1, 2] }), mood)).toBe(true)
 		expect(sameGoal(goal(), goal({ period: { unit: 'week', count: 2 } }), yesNo)).toBe(false)
+		// Periods compare by unit and count, never the type: the form sends none
+		expect(sameGoal(goal({ period: { type: 'fixed', unit: 'day', count: 1 } }), goal({ period: { unit: 'day', count: 1 } }), yesNo)).toBe(true)
+		expect(sameGoal(goal({ period: { type: 'fixed', unit: 'day', count: 1 } }), goal({ period: { type: 'calendar', unit: 'day', count: 1 } }), yesNo)).toBe(true)
+		// A missing type reads as the server's default; another type on the same unit is another period
+		expect(sameGoal(goal({ period: { type: 'fixed', unit: 'day', count: 3 } }), goal({ period: { unit: 'day', count: 3 } }), yesNo)).toBe(true)
+		expect(sameGoal(goal({ period: { type: 'rolling', unit: 'week', count: 1 } }), goal(), yesNo)).toBe(false)
 	})
 })

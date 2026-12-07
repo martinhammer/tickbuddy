@@ -15,11 +15,11 @@ use OCA\Tickbuddy\ResponseDefinitions;
  *
  * The rules:
  * - A version's periods are laid out by its period type, in {@see periodAt}
- *   alone. The only type so far is calendar:
- *   a day, N weeks or N months, anchored on the day,
- *   week (from the user's first day of the week) or month holding its
- *   `since`, counting in blocks of N from there. Days before `since` inside
- *   the first period count.
+ *   alone. Calendar: N weeks or N months, anchored on the week (from the
+ *   user's first day of the week) or month holding its `since`, counting in
+ *   blocks of N from there; days before `since` inside the first period count.
+ *   Fixed: blocks of N days from `since` itself. A 1-day goal may be either,
+ *   and both lay it out the same: one day from `since`.
  * - A period belongs to a version when it starts before `until` (not counted)
  *   and on or before the end day E. It is finished when it ends before E and
  *   before `until` (it gets a result), open when it holds E while the version
@@ -28,7 +28,7 @@ use OCA\Tickbuddy\ResponseDefinitions;
  *   Counter and a Number `sum` add up values (no entry is 0); a Number
  *   `average` compares the sum with the value times the entries, never
  *   dividing, and a period without entries has no result.
- * - A stretch is a run of versions with the same period type, unit and count and no whole
+ * - A stretch is a run of versions with the same period ({@see samePeriod}) and no whole
  *   calendar unit of the period (a day, a week from the first day of the
  *   week, a calendar month), whatever the count, between them that no version
  *   covers. Goal streaks and breaks are
@@ -36,7 +36,7 @@ use OCA\Tickbuddy\ResponseDefinitions;
  *   a result. The open period adds to the current goal streak (or starts one)
  *   once it is met; otherwise it changes nothing.
  * - Longest goal streak and periods met cover every version with the period
- *   type, unit and count of the version of the open period (else the last one).
+ *   of the version of the open period (else the last one), as {@see samePeriod} compares them.
  *
  * Dates are day numbers (days since 1970-01-01), as in StatsService.
  *
@@ -73,8 +73,11 @@ final class GoalEvaluator {
 	public const COMPARISONS = ['atLeast', 'atMost', 'exactly', 'between'];
 	public const AGGREGATES = ['sum', 'average'];
 	public const UNITS = ['day', 'week', 'month'];
+	/** Weeks and months on the calendar, and 1 day */
 	public const PERIOD_CALENDAR = 'calendar';
-	public const PERIOD_TYPES = [self::PERIOD_CALENDAR];
+	/** Blocks of N days from `since`, aligned to nothing in the calendar; 1 day too */
+	public const PERIOD_FIXED = 'fixed';
+	public const PERIOD_TYPES = [self::PERIOD_CALENDAR, self::PERIOD_FIXED];
 
 	public const STATE_ON_TRACK = 'onTrack';
 	public const STATE_NEEDED_TODAY = 'neededToday';
@@ -313,8 +316,10 @@ final class GoalEvaluator {
 	 * day]. The one place periods are laid out: another period type is
 	 * another arm of the outer match.
 	 *
-	 * Calendar: the day, week (from $weekStart) or month holding `since`, then
-	 * blocks of `count` units from there.
+	 * Calendar: the week (from $weekStart) or month holding `since`, then
+	 * blocks of `count` units from there. Fixed, and calendar's 1 day: blocks
+	 * of `count` days from `since` itself (GoalFields keeps fixed to days and
+	 * calendar's days to 1).
 	 *
 	 * @param GoalVersionData $version
 	 * @param int $weekStart 0 (Sunday) to 6 (Saturday)
@@ -324,7 +329,7 @@ final class GoalEvaluator {
 		$since = self::day($version['since']);
 		$count = $version['count'];
 		return match ($version['periodType']) {
-			self::PERIOD_CALENDAR => match ($version['unit']) {
+			self::PERIOD_CALENDAR, self::PERIOD_FIXED => match ($version['unit']) {
 				'week' => [
 					self::weekStartOf($since, $weekStart) + 7 * $count * $k,
 					self::weekStartOf($since, $weekStart) + 7 * $count * ($k + 1) - 1,
@@ -333,24 +338,35 @@ final class GoalEvaluator {
 					self::monthStart($since, $count * $k),
 					self::monthStart($since, $count * ($k + 1)) - 1,
 				],
-				default => [$since + $k, $since + $k],
+				// Blocks of N days from `since` itself
+				default => [$since + $count * $k, $since + $count * ($k + 1) - 1],
 			},
 		};
 	}
 
 	/**
-	 * Whether two versions have the same period: type, unit and count.
+	 * Whether two versions have the same period: type, unit and count, a
+	 * 1-day fixed goal read as calendar first, as both lay out the same day.
 	 *
 	 * @param GoalVersionData $a
 	 * @param GoalVersionData $b
 	 */
 	private static function samePeriod(array $a, array $b): bool {
-		return $a['periodType'] === $b['periodType'] && $a['unit'] === $b['unit'] && $a['count'] === $b['count'];
+		return self::periodKind($a) === self::periodKind($b) && $a['unit'] === $b['unit'] && $a['count'] === $b['count'];
+	}
+
+	/**
+	 * A version's period type for comparing periods: a 1-day goal is calendar whichever it was saved as.
+	 *
+	 * @param GoalVersionData $version
+	 */
+	private static function periodKind(array $version): string {
+		return $version['unit'] === 'day' && $version['count'] === 1 ? self::PERIOD_CALENDAR : $version['periodType'];
 	}
 
 	/**
 	 * Whether the next version carries on the stretch of the previous one:
-	 * the same period type, unit and count, and no whole calendar unit (day, week, month,
+	 * the same period ({@see samePeriod}), and no whole calendar unit (day, week, month,
 	 * whatever the count) between the last day of the previous one's periods
 	 * and the first day of the next one's. Periods start on a unit's first
 	 * day, so any day uncovered before the next one's first period is a

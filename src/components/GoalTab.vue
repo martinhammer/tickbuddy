@@ -26,6 +26,7 @@ import {
 	endGoalText,
 	goalSentence,
 	sinceText,
+	thisPeriodText,
 	versionDatesText,
 	versionResultText,
 	weekdayName,
@@ -81,6 +82,10 @@ const minSince = computed(() => {
 	return ends.length > 0 ? ends[ends.length - 1] : null
 })
 const currentSentence = computed(() => current.value ? goalSentence(current.value, props.track) : '')
+// "This period: Mon 7 to Wed 9 Dec" for 2 or more days, weeks or months, from the stats' open period
+const thisPeriod = computed(() => current.value && stats.value?.versionId === current.value.id
+	? thisPeriodText(current.value.period, stats.value.period, today.value)
+	: '')
 
 async function load(): Promise<void> {
 	status.value = 'loading'
@@ -228,7 +233,7 @@ async function confirmDeleteVersion(): Promise<void> {
 							{{ currentSentence }}
 						</div>
 						<div :class="$style.details">
-							{{ sinceText(current, firstDay) }}
+							{{ [sinceText(current, firstDay), thisPeriod].filter(part => part !== '').join(' · ') }}
 						</div>
 					</div>
 				</div>
@@ -324,7 +329,7 @@ async function confirmDeleteVersion(): Promise<void> {
 				</NcButton>
 				<div v-show="howToOpen" id="tickbuddy-how-goals-work" :class="$style.howTo">
 					<p>
-						<strong>Periods.</strong> A goal is evaluated per day, per week or per month, or per 2 or more weeks or months. Weeks start on the first day of the week set in your Nextcloud account settings (currently {{ weekdayName(firstDay) }}). A goal over several weeks or months evaluates them together, starting from the week or month it starts in. Changing a goal to another period resets its goal streak.
+						<strong>Periods.</strong> A goal is evaluated per day, per week or per month, or per 2 or more days, weeks or months. Days are counted in blocks from the goal's start date ("per 3 days" from Mon 7 Dec: 7 to 9 Dec, 10 to 12 Dec, …). Weeks start on the first day of the week set in your Nextcloud account settings (currently {{ weekdayName(firstDay) }}). A goal over several weeks or months evaluates them together, starting from the week or month it starts in. Changing a goal to another period resets its goal streak.
 					</p>
 					<p>
 						<strong>What counts.</strong> Yes/No: the days ticked. Counter: the values added up; a day without an entry counts as 0. Number: the values added up ("in total") or averaged ("on average"); days without an entry are left out, and a period with no entries isn't evaluated. Choice: the days on which one of the goal's options was chosen.

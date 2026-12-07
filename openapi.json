@@ -1288,13 +1288,13 @@
                                         "type": "string",
                                         "nullable": true,
                                         "default": null,
-                                        "description": "Number only: \"sum\" or \"average\"; on a day period \"average\" or nothing"
+                                        "description": "Number only: \"sum\" or \"average\"; on a 1-day period \"average\" or nothing, from 2 days required"
                                     },
                                     "period": {
                                         "type": "object",
                                         "nullable": true,
                                         "default": null,
-                                        "description": "`type` \"calendar\", the only one so far (missing is calendar); `unit` \"day\", \"week\" or \"month\"; `count` 1 to 99 (a day's is 1). Form-encoded as `period[type]`, `period[unit]` and `period[count]`",
+                                        "description": "`type` \"calendar\" (weeks, months, 1 day) or \"fixed\" (days, so 1 day takes either); missing is \"fixed\" for 2 or more days, else \"calendar\"; a type that doesn't fit the unit is 400. `unit` \"day\", \"week\" or \"month\"; `count` 1 to 99 (a day's may be left out, meaning 1). N days count in blocks from the version's `since`. Form-encoded as `period[type]`, `period[unit]` and `period[count]`",
                                         "properties": {
                                             "type": {
                                                 "type": "string"
@@ -2012,7 +2012,7 @@
                                         "type": "object",
                                         "nullable": true,
                                         "default": null,
-                                        "description": "As on create",
+                                        "description": "As on create, but a missing `type` keeps the version's own while it still fits the unit and count",
                                         "properties": {
                                             "type": {
                                                 "type": "string"

@@ -196,7 +196,8 @@ class GoalService {
 		$record = $this->record($goalId, $userId);
 		$version = $record->find($versionId) ?? throw new GoalNotFoundException('Goal not found');
 		$track = $this->trackOf($record->goal, $userId);
-		$fields = $this->fields($params, $track);
+		// A Fix without a type keeps the version's own when it still fits
+		$fields = $this->fields($params, $track, $version->getPeriodType());
 		self::refuseArchived($track);
 
 		$this->transaction(function () use ($userId, $version, $fields): void {
@@ -345,10 +346,10 @@ class GoalService {
 	 * @param array<array-key, mixed> $params
 	 * @throws InvalidValueException
 	 */
-	private function fields(array $params, Track $track): GoalFields {
+	private function fields(array $params, Track $track, ?string $keepType = null): GoalFields {
 		$type = $track->getType();
 		$optionCount = $type === 'choice' ? count($this->trackOptionMapper->findByTrack($track->getId(), $track->getUserId())) : 0;
-		return GoalFields::parse($params, $type, $track->getDecimalPlaces() ?? TrackService::DEFAULT_DECIMAL_PLACES, $track->getAllowNegative() === 1, $optionCount);
+		return GoalFields::parse($params, $type, $track->getDecimalPlaces() ?? TrackService::DEFAULT_DECIMAL_PLACES, $track->getAllowNegative() === 1, $optionCount, $keepType);
 	}
 
 	/**

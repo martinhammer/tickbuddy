@@ -38,23 +38,24 @@ final class GoalFields {
 	 * @param int $decimalPlaces A Number's decimal places (3 for an import, which takes values as stored)
 	 * @param bool $allowNegative A Number's setting
 	 * @param int $optionCount A Choice's number of options
+	 * @param ?string $keepType A Fix's version's own period type, kept when none is sent and it still fits
 	 * @throws InvalidValueException
 	 */
-	public static function parse(array $params, string $type, int $decimalPlaces, bool $allowNegative, int $optionCount): self {
+	public static function parse(array $params, string $type, int $decimalPlaces, bool $allowNegative, int $optionCount, ?string $keepType = null): self {
 		$comparison = $params['comparison'] ?? null;
 		if (!is_string($comparison) || !in_array($comparison, GoalEvaluator::COMPARISONS, true)) {
 			throw new InvalidValueException('Unknown value "' . self::shown($comparison) . '" for comparison');
 		}
 
-		[$periodType, $unit, $count] = self::period($params['period'] ?? null);
-		$aggregate = self::aggregate($params['aggregate'] ?? null, $type, $unit);
+		[$periodType, $unit, $count] = self::period($params['period'] ?? null, $keepType);
+		$aggregate = self::aggregate($params['aggregate'] ?? null, $type, $unit, $count);
 		$options = self::options($params['options'] ?? null, $type, $optionCount);
 
 		$isCount = $type === 'boolean' || $type === 'choice';
 		$maxDays = match ($unit) {
 			'week' => 7 * $count,
 			'month' => 31 * $count,
-			default => 1,
+			default => $count,
 		};
 		$readValue = function (mixed $raw) use ($type, $isCount, $maxDays, $unit, $count, $decimalPlaces, $allowNegative): int {
 			if ($isCount) {
@@ -139,21 +140,22 @@ final class GoalFields {
 	}
 
 	/**
-	 * The period's type (missing or empty is calendar), unit and count.
+	 * The period's type, unit and count. Calendar goes with weeks, months and
+	 * 1 day, fixed with days, so a 1-day goal takes either; any other pair is
+	 * refused as an unknown type. Missing or empty: the Fix's own type when it
+	 * still fits, else fixed for 2 or more days and calendar otherwise.
 	 *
 	 * @return array{0: string, 1: string, 2: int}
 	 * @throws InvalidValueException
 	 */
-	private static function period(mixed $period): array {
+	private static function period(mixed $period, ?string $keepType): array {
 		if (!is_array($period)) {
 			$period = [];
 		}
 		/** @var mixed $type */
 		$type = $period['type'] ?? null;
-		if ($type === null || $type === '') {
-			$type = GoalEvaluator::PERIOD_CALENDAR;
-		}
-		if (!is_string($type) || !in_array($type, GoalEvaluator::PERIOD_TYPES, true)) {
+		$sent = $type !== null && $type !== '';
+		if ($sent && (!is_string($type) || !in_array($type, GoalEvaluator::PERIOD_TYPES, true))) {
 			throw new InvalidValueException('Unknown value "' . self::shown($type) . '" for period type');
 		}
 		/** @var mixed $unit */
@@ -164,22 +166,40 @@ final class GoalFields {
 		/** @var mixed $rawCount */
 		$rawCount = $period['count'] ?? null;
 		$count = $rawCount === null || $rawCount === '' ? null : TickService::parseWholeNumber($rawCount, false);
-		if ($unit === 'day') {
-			if ($rawCount !== null && $rawCount !== '' && $count !== 1) {
-				throw new InvalidValueException('A day period has a count of 1');
-			}
-			return [$type, $unit, 1];
+		// A day's count was optional while a day period had a count of 1: missing still is 1
+		if ($unit === 'day' && ($rawCount === null || $rawCount === '')) {
+			$count = 1;
 		}
 		if ($count === null || $count < 1 || $count > self::MAX_PERIOD_COUNT) {
-			throw new InvalidValueException('Periods can be 1 to ' . self::MAX_PERIOD_COUNT . ' weeks or months');
+			throw new InvalidValueException('Periods can be 1 to ' . self::MAX_PERIOD_COUNT . ' days, weeks or months');
+		}
+		if (!$sent) {
+			$type = $keepType !== null && self::fits($keepType, $unit, $count)
+				? $keepType
+				: ($unit === 'day' && $count > 1 ? GoalEvaluator::PERIOD_FIXED : GoalEvaluator::PERIOD_CALENDAR);
+		}
+		if (!self::fits($type, $unit, $count)) {
+			throw new InvalidValueException('Unknown value "' . $type . '" for period type');
 		}
 		return [$type, $unit, $count];
 	}
 
 	/**
+	 * Whether a period type goes with a unit and count: calendar with weeks,
+	 * months and 1 day, fixed with days.
+	 */
+	private static function fits(string $type, string $unit, int $count): bool {
+		return match ($type) {
+			GoalEvaluator::PERIOD_CALENDAR => $unit !== 'day' || $count === 1,
+			GoalEvaluator::PERIOD_FIXED => $unit === 'day',
+			default => false,
+		};
+	}
+
+	/**
 	 * @throws InvalidValueException
 	 */
-	private static function aggregate(mixed $aggregate, string $type, string $unit): ?string {
+	private static function aggregate(mixed $aggregate, string $type, string $unit, int $count): ?string {
 		$sent = $aggregate !== null && $aggregate !== '';
 		if ($type !== 'number') {
 			if ($sent) {
@@ -190,7 +210,7 @@ final class GoalFields {
 		if ($sent && (!is_string($aggregate) || !in_array($aggregate, GoalEvaluator::AGGREGATES, true))) {
 			throw new InvalidValueException('Unknown value "' . self::shown($aggregate) . '" for aggregate');
 		}
-		if ($unit === 'day') {
+		if ($unit === 'day' && $count === 1) {
 			// An empty day isn't evaluated, so a day's sum would be its one entry: stored as an average
 			if ($aggregate === 'sum') {
 				throw new InvalidValueException('A goal per day is always an average');

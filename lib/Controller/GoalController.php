@@ -90,8 +90,8 @@ class GoalController extends OCSController {
 	 * @param ?string $comparison "atLeast", "atMost", "exactly" or "between"
 	 * @param string|int|float|bool|null $value Yes/No and Choice: days, 0 to the days the period holds; Counter: a whole number, 0 to 2147483647; Number: a number at the track's decimal places. For between, the lower end. At least starts at 1 on every type but Number
 	 * @param string|int|float|bool|null $value2 Between only: the upper end, above `value`
-	 * @param ?string $aggregate Number only: "sum" or "average"; on a day period "average" or nothing
-	 * @param ?array{type?: string, unit?: string, count?: string|int} $period `type` "calendar", the only one so far (missing is calendar); `unit` "day", "week" or "month"; `count` 1 to 99 (a day's is 1). Form-encoded as `period[type]`, `period[unit]` and `period[count]`
+	 * @param ?string $aggregate Number only: "sum" or "average"; on a 1-day period "average" or nothing, from 2 days required
+	 * @param ?array{type?: string, unit?: string, count?: string|int} $period `type` "calendar" (weeks, months, 1 day) or "fixed" (days, so 1 day takes either); missing is "fixed" for 2 or more days, else "calendar"; a type that doesn't fit the unit is 400. `unit` "day", "week" or "month"; `count` 1 to 99 (a day's may be left out, meaning 1). N days count in blocks from the version's `since`. Form-encoded as `period[type]`, `period[unit]` and `period[count]`
 	 * @param ?list<string|int> $options Choice only: the chosen options' places (1 for the first), at least one, each once. Form-encoded as `options[]`
 	 * @param ?string $since The first day (YYYY-MM-DD), not after today; today if omitted. Earlier days count from the period holding it
 	 * @return DataResponse<Http::STATUS_CREATED, TickbuddyGoal, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_CONFLICT|Http::STATUS_UNPROCESSABLE_ENTITY|Http::STATUS_LOCKED, TickbuddyError, array{}>
@@ -192,7 +192,7 @@ class GoalController extends OCSController {
 	 * @param string|int|float|bool|null $value As on create
 	 * @param string|int|float|bool|null $value2 As on create
 	 * @param ?string $aggregate As on create
-	 * @param ?array{type?: string, unit?: string, count?: string|int} $period As on create
+	 * @param ?array{type?: string, unit?: string, count?: string|int} $period As on create, but a missing `type` keeps the version's own while it still fits the unit and count
 	 * @param ?list<string|int> $options As on create
 	 * @param ?string $until End only: the first day the goal no longer applies (YYYY-MM-DD), after the version's first day and not after today
 	 * @return DataResponse<Http::STATUS_OK, TickbuddyGoal, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_CONFLICT|Http::STATUS_LOCKED, TickbuddyError, array{}>

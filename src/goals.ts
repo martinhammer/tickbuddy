@@ -1,4 +1,4 @@
-import { addDays, fmtDate, parseDateStr, userLocale, weekStartOf } from './dates.ts'
+import { addDays, comingDayName, fmtDate, parseDateStr, userLocale, weekStartOf } from './dates.ts'
 import { decimalsOf, formatNumber, fromMilli, parseNumber, roundMilli, toMilli } from './numberValue.ts'
 import type {
 	GoalAggregate,
@@ -54,8 +54,9 @@ function monthIndex(date: string): number {
 }
 
 /**
- * The period holding a day, for a goal anchored on `since`: a day, or the
- * block of N weeks or months counted from the week or month holding `since`.
+ * The period holding a day, for a goal anchored on `since`: the block of N
+ * days counted from `since` itself, or of N weeks or months counted from the
+ * week or month holding `since`.
  * The web's copy of the server's rule, for the form's hints only.
  *
  * @param date the day, YYYY-MM-DD, on or after `since`'s period
@@ -64,7 +65,11 @@ function monthIndex(date: string): number {
  * @param firstDay 0 (Sunday) to 6
  */
 export function periodOf(date: string, period: GoalPeriod, since: string, firstDay: number): { from: string, to: string } {
-	if (period.unit === 'day') return { from: date, to: date }
+	if (period.unit === 'day') {
+		const k = Math.floor(daysBetween(since, date) / period.count)
+		const from = addDays(since, k * period.count)
+		return { from, to: addDays(from, period.count - 1) }
+	}
 	if (period.unit === 'week') {
 		const anchor = weekStartOf(since, firstDay)
 		const length = 7 * period.count
@@ -103,6 +108,16 @@ function weekdayDate(ds: string, locale: string): string {
 }
 
 /**
+ * "Mon 7 Dec 2026"
+ *
+ * @param ds the date as YYYY-MM-DD
+ * @param locale a BCP 47 tag
+ */
+function shortWeekdayDate(ds: string, locale: string): string {
+	return format(ds, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }, locale)
+}
+
+/**
  * "November 2026"
  *
  * @param ds the date as YYYY-MM-DD
@@ -113,18 +128,34 @@ function monthYear(ds: string, locale: string): string {
 }
 
 /**
- * "by Sunday" for a last day within six days, else "by 31 Dec" (with the year
- * outside this one).
+ * "by tomorrow", "by Sunday", "by 31 Dec" (`comingDayName`).
  *
  * @param last the period's last day, YYYY-MM-DD
  * @param today the local date as YYYY-MM-DD
  * @param locale a BCP 47 tag; the user's locale unless testing
  */
 function byDay(last: string, today: string, locale: string): string {
-	if (daysBetween(today, last) <= 6) return `by ${format(last, { weekday: 'long' }, locale)}`
-	const options: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' }
-	if (last.slice(0, 4) !== today.slice(0, 4)) options.year = 'numeric'
-	return `by ${format(last, options, locale)}`
+	return `by ${comingDayName(last, today, locale)}`
+}
+
+/**
+ * "Mon 7 to Wed 9 Dec", "Mon 30 Nov to Wed 2 Dec", "Wed 30 Dec 2026 to Fri 1
+ * Jan 2027": a period's first and last day, the year only outside this one.
+ *
+ * @param from the first day, YYYY-MM-DD
+ * @param to the last day, YYYY-MM-DD
+ * @param today the local date as YYYY-MM-DD
+ * @param locale a BCP 47 tag; the user's locale unless testing
+ */
+export function periodRangeText(from: string, to: string, today: string, locale: string = userLocale): string {
+	const year = today.slice(0, 4)
+	const withYear = from.slice(0, 4) !== to.slice(0, 4) || to.slice(0, 4) !== year
+	const end: Intl.DateTimeFormatOptions = { weekday: 'short', day: 'numeric', month: 'short' }
+	if (withYear) end.year = 'numeric'
+	const start: Intl.DateTimeFormatOptions = { weekday: 'short', day: 'numeric' }
+	if (from.slice(0, 7) !== to.slice(0, 7)) start.month = 'short'
+	if (from.slice(0, 4) !== to.slice(0, 4)) start.year = 'numeric'
+	return `${format(from, start, locale)} to ${format(to, end, locale)}`
 }
 
 // --- Periods in words ---
@@ -149,13 +180,30 @@ export function perPeriod(period: GoalPeriod): string {
 }
 
 /**
- * The open period: "today", "this week", "this month", "these 2 weeks", "these 3 months".
+ * The open period: "today", "this week", "this month", "these 3 days", "these
+ * 2 weeks", "these 3 months".
  *
  * @param period the goal's period
  */
 export function periodSpan(period: GoalPeriod): string {
-	if (period.unit === 'day') return 'today'
-	return period.count === 1 ? `this ${period.unit}` : `these ${period.count} ${period.unit}s`
+	if (period.count > 1) return `these ${period.count} ${period.unit}s`
+	return period.unit === 'day' ? 'today' : `this ${period.unit}`
+}
+
+/**
+ * The open period with its last day, when it isn't a plain day, week or month:
+ * "these 3 days, ending Wednesday", "these 2 weeks, ending 13 Dec"; `periodSpan`
+ * otherwise, or without the period's dates.
+ *
+ * @param period the goal's period
+ * @param stats the goal's entry in the stats
+ * @param today the local date as YYYY-MM-DD
+ * @param locale a BCP 47 tag
+ */
+function endingSpan(period: GoalPeriod, stats: GoalStats, today: string, locale: string): string {
+	const span = periodSpan(period)
+	if (period.count < 2 || stats.period === null) return span
+	return `${span}, ending ${comingDayName(stats.period.to, today, locale)}`
 }
 
 /**
@@ -205,8 +253,8 @@ export function goalStreakText(run: Run | null, period: GoalPeriod): string {
  * @param period the goal's period
  */
 export function previousSpan(period: GoalPeriod): string {
-	if (period.unit === 'day') return 'yesterday'
-	return period.count === 1 ? `last ${period.unit}` : `the last ${period.count} ${period.unit}s`
+	if (period.count > 1) return `the last ${period.count} ${period.unit}s`
+	return period.unit === 'day' ? 'yesterday' : `last ${period.unit}`
 }
 
 /**
@@ -230,7 +278,7 @@ export function goalRunTooltip(stats: GoalStats, period: GoalPeriod, fmt: (ds: s
 
 /**
  * The first day "Weeks met" counts from: the first period of the earliest
- * version with the current version's period (unit and count), as the server's
+ * version with the current version's period (`samePeriod`), as the server's
  * counts cover every such version. A version set on Wed 3 Jun counts from Mon
  * 1 Jun.
  *
@@ -240,7 +288,7 @@ export function goalRunTooltip(stats: GoalStats, period: GoalPeriod, fmt: (ds: s
  */
 export function periodsMetSince(versions: GoalVersion[], current: GoalVersion, firstDay: number): string {
 	const earliest = versions
-		.filter(v => v.period.unit === current.period.unit && v.period.count === current.period.count)
+		.filter(v => samePeriod(v.period, current.period))
 		.reduce((first, v) => v.since < first.since ? v : first, current)
 	return periodOf(earliest.since, earliest.period, earliest.since, firstDay).from
 }
@@ -291,7 +339,7 @@ export function goalSentence(fields: GoalFields, track: Track, locale: string = 
 		value: shown(fields.value),
 		value2: fields.value2 === null ? null : shown(fields.value2),
 		aggregate: fields.aggregate,
-		unit: fields.period.unit,
+		oneDay: fields.period.unit === 'day' && fields.period.count === 1,
 		per: perPeriod(fields.period),
 		options: fields.options,
 	}, track)
@@ -303,7 +351,8 @@ function sentenceOf(goal: {
 	value: SentenceValue
 	value2: SentenceValue | null
 	aggregate: GoalAggregate | null
-	unit: PeriodUnit
+	/** Every 1 day, which leaves the aggregate out */
+	oneDay: boolean
 	per: string
 	options: number[] | null
 }, track: Track): string {
@@ -320,7 +369,7 @@ function sentenceOf(goal: {
 		if (track.type === 'choice' && goal.options && goal.options.length > 0) parts.push(optionsText(goal.options, track))
 	} else if (track.type === 'number') {
 		if (track.unit) parts.push(track.unit)
-		if (goal.unit !== 'day' && goal.aggregate) parts.push(goal.aggregate === 'sum' ? 'in total' : 'on average')
+		if (!goal.oneDay && goal.aggregate) parts.push(goal.aggregate === 'sum' ? 'in total' : 'on average')
 	}
 	parts.push(goal.per)
 	return parts.join(' ')
@@ -368,10 +417,10 @@ function amountText(value: number, track: Track, locale: string): string {
  * @param version the goal version
  * @param track the goal's track
  * @param locale a BCP 47 tag; the user's locale unless testing
+ * @param span the period in words; `periodSpan` unless it names its last day
  */
-export function progressText(stats: GoalStats, version: GoalFields, track: Track, locale: string = userLocale): string {
+export function progressText(stats: GoalStats, version: GoalFields, track: Track, locale: string = userLocale, span: string = periodSpan(version.period)): string {
 	if (stats.state === 'met' || stats.progress === null) return ''
-	const span = periodSpan(version.period)
 	if (track.type === 'number' && version.aggregate === 'average') {
 		return `${amountText(stats.progress, track, locale)} on average ${span}`
 	}
@@ -396,15 +445,14 @@ export function progressText(stats: GoalStats, version: GoalFields, track: Track
  * @param track the goal's track
  * @param today the local date as YYYY-MM-DD
  * @param locale a BCP 47 tag; the user's locale unless testing
+ * @param span the period in words; `periodSpan` unless it names its last day
  */
-export function stateText(stats: GoalStats, version: GoalFields, track: Track, today: string, locale: string = userLocale): string {
-	const span = periodSpan(version.period)
+export function stateText(stats: GoalStats, version: GoalFields, track: Track, today: string, locale: string = userLocale, span: string = periodSpan(version.period)): string {
 	switch (stats.state) {
 	case 'onTrack': {
 		const remaining = stats.remaining ?? 0
-		const lo = lowerEnd(version)
-		const progress = stats.progress
-		if (lo === null || progress === null || progress >= lo) return `${amountText(remaining, track, locale)} under the limit`
+		if (!saysBy(stats, version)) return `${amountText(remaining, track, locale)} under the limit`
+		const progress = stats.progress ?? 0
 		const by = byDay(stats.period?.to ?? today, today, locale)
 		// Between: what's left to each end, as "4 of 10 to 20" writes the range
 		if (version.comparison === 'between' && version.value2 !== null) {
@@ -456,6 +504,18 @@ function averageHint(progress: number | null, version: GoalFields, track: Track,
 	return 'On target so far'
 }
 
+/**
+ * Whether the state names the period's last day itself ("2 more by Wednesday"):
+ * on track and still below the lower end.
+ *
+ * @param stats the goal's entry in the stats
+ * @param version the goal version
+ */
+function saysBy(stats: GoalStats, version: GoalFields): boolean {
+	const lo = lowerEnd(version)
+	return stats.state === 'onTrack' && lo !== null && stats.progress !== null && stats.progress < lo
+}
+
 // Differences of Number values on thousandths, so 15.1 - 15 is 0.1, not 0.0999…
 function fromMilliDiff(a: number, b: number, track: Track): number {
 	return track.type === 'number' ? (toMilli(a) - toMilli(b)) / 1000 : a - b
@@ -482,10 +542,15 @@ export interface GoalLineParts {
  * @param locale a BCP 47 tag; the user's locale unless testing
  */
 export function goalLineParts(stats: GoalStats, version: GoalFields, track: Track, today: string, locale: string = userLocale): GoalLineParts {
+	// The period's last day is named once on the line: after the first span,
+	// unless the state already says "by Wednesday"
+	const plain = periodSpan(version.period)
+	const ending = saysBy(stats, version) ? plain : endingSpan(version.period, stats, today, locale)
+	const progress = progressText(stats, version, track, locale, ending)
 	return {
 		sentence: goalSentence(version, track, locale),
-		progress: progressText(stats, version, track, locale),
-		state: stateText(stats, version, track, today, locale),
+		progress,
+		state: stateText(stats, version, track, today, locale, progress === '' ? ending : plain),
 		needed: stats.state === 'neededToday',
 		streak: goalStreakText(stats.current, version.period),
 	}
@@ -514,8 +579,13 @@ export function goalLineText(parts: GoalLineParts): string {
  * @param locale a BCP 47 tag; the user's locale unless testing
  */
 export function goalSummary(stats: GoalStats, version: GoalFields, track: Track, today: string, locale: string = userLocale): string {
-	const parts = goalLineParts(stats, version, track, today, locale)
-	return [parts.sentence, parts.state].filter(p => p !== '').join(' · ')
+	return summaryParts(stats, version, track, today, locale).join(' · ')
+}
+
+// The sentence and the state, the state's span naming the period's last day
+function summaryParts(stats: GoalStats, version: GoalFields, track: Track, today: string, locale: string): string[] {
+	const state = stateText(stats, version, track, today, locale, endingSpan(version.period, stats, today, locale))
+	return [goalSentence(version, track, locale), state].filter(p => p !== '')
 }
 
 /**
@@ -545,11 +615,10 @@ export function journalGoalTitle(stats: GoalStats, version: GoalFields, track: T
  * @param locale a BCP 47 tag; the user's locale unless testing
  */
 export function widgetGoalText(stats: GoalStats, version: GoalFields, track: Track, today: string, locale: string = userLocale): { line: string, label: string } {
-	const parts = goalLineParts(stats, version, track, today, locale)
-	const words = [parts.sentence, parts.state].filter(p => p !== '').map(lowerFirst).join(', ')
+	const parts = summaryParts(stats, version, track, today, locale)
 	return {
-		line: goalSummary(stats, version, track, today, locale),
-		label: `Goal: ${words}`,
+		line: parts.join(' · '),
+		label: `Goal: ${parts.map(lowerFirst).join(', ')}`,
 	}
 }
 
@@ -568,6 +637,20 @@ export function sinceText(version: GoalVersion, firstDay: number, locale: string
 	// 4 Jan 1970 was a Sunday
 	const weekday = format(addDays('1970-01-04', firstDay), { weekday: 'long' }, locale)
 	return `${since} · weeks start ${weekday}`
+}
+
+/**
+ * The Goal tab's "This period: Mon 7 to Wed 9 Dec", for a period of 2 or more
+ * days, weeks or months; empty otherwise.
+ *
+ * @param period the goal's period
+ * @param current the open period's first and last day, from the stats
+ * @param today the local date as YYYY-MM-DD
+ * @param locale a BCP 47 tag; the user's locale unless testing
+ */
+export function thisPeriodText(period: GoalPeriod, current: { from: string, to: string } | null, today: string, locale: string = userLocale): string {
+	if (period.count < 2 || current === null) return ''
+	return `This period: ${periodRangeText(current.from, current.to, today, locale)}`
 }
 
 /**
@@ -621,6 +704,11 @@ export function versionResultText(counts: { periodsMet: number, periodsEvaluated
 export function startDateHint(date: string, period: GoalPeriod, today: string, firstDay: number, locale: string = userLocale): string {
 	const first = periodOf(date, period, date, firstDay)
 	const several = period.count > 1
+	const ticks = 'Ticks from then on are included, so past'
+	if (period.unit === 'day' && several) {
+		const blocks = `The goal is evaluated in blocks of ${period.count} days, starting ${shortWeekdayDate(date, locale)}.`
+		return date === today ? blocks : `${blocks} ${ticks} days get results and a goal streak.`
+	}
 	if (date === today) {
 		if (period.unit === 'day') return 'The goal is evaluated from today.'
 		if (period.unit === 'week') {
@@ -632,7 +720,6 @@ export function startDateHint(date: string, period: GoalPeriod, today: string, f
 			? `The goal is evaluated from these ${period.count} months, starting ${shortDate(first.from, locale)}.`
 			: `The goal is evaluated from this month, ${shortDate(first.from, locale)}.`
 	}
-	const ticks = 'Ticks from then on are included, so past'
 	if (period.unit === 'day') {
 		return `The goal is evaluated from this day. ${ticks} days get results and a goal streak.`
 	}
@@ -647,20 +734,41 @@ export function startDateHint(date: string, period: GoalPeriod, today: string, f
 }
 
 /**
- * "New goal from this week", "… this month", "… today", "… these 2 weeks".
+ * "New goal from this week", "… this month", "… these 2 weeks"; "… today" on
+ * every day period, whose new blocks start today.
  *
  * @param period the goal's period
  */
 export function newGoalOptionLabel(period: GoalPeriod): string {
-	return `New goal from ${periodSpan(period)}`
-}
-
-function samePeriod(a: GoalPeriod, b: GoalPeriod): boolean {
-	return a.unit === b.unit && (a.unit === 'day' || a.count === b.count)
+	return `New goal from ${period.unit === 'day' ? 'today' : periodSpan(period)}`
 }
 
 /**
- * "The week from 30 Nov 2026", "December 2026", "Today", "The 2 weeks from …"
+ * A period's type for comparing periods, as the server's `GoalEvaluator::samePeriod`
+ * reads it: a 1-day goal is calendar whichever it was saved as, and a period
+ * without one (the form sends none) takes the server's default, fixed from 2
+ * days and calendar otherwise.
+ *
+ * @param period the goal's period
+ */
+function periodKind(period: GoalPeriod): string {
+	if (period.unit === 'day' && period.count === 1) return 'calendar'
+	return period.type ?? (period.unit === 'day' ? 'fixed' : 'calendar')
+}
+
+/**
+ * Whether two periods are the same: type, unit and count (`periodKind`).
+ *
+ * @param a one period
+ * @param b the other period
+ */
+export function samePeriod(a: GoalPeriod, b: GoalPeriod): boolean {
+	return periodKind(a) === periodKind(b) && a.unit === b.unit && a.count === b.count
+}
+
+/**
+ * "The week from 30 Nov 2026", "December 2026", "Today", "The 3 days from …",
+ * "The 2 weeks from …"
  *
  * @param period the goal's period
  * @param from the first date, YYYY-MM-DD
@@ -668,7 +776,10 @@ function samePeriod(a: GoalPeriod, b: GoalPeriod): boolean {
  * @param locale a BCP 47 tag; the user's locale unless testing
  */
 function periodName(period: GoalPeriod, from: string, today: string, locale: string): string {
-	if (period.unit === 'day') return from === today ? 'Today' : shortDate(from, locale)
+	if (period.unit === 'day') {
+		if (period.count > 1) return `The ${period.count} days from ${shortDate(from, locale)}`
+		return from === today ? 'Today' : shortDate(from, locale)
+	}
 	if (period.unit === 'week') {
 		return period.count === 1 ? `The week from ${shortDate(from, locale)}` : `The ${period.count} weeks from ${shortDate(from, locale)}`
 	}
@@ -694,16 +805,20 @@ export function newGoalOptionText(old: GoalVersion, next: GoalPeriod, today: str
 		? `Months up to ${monthYear(lastKept, locale)}`
 		: `${capitalise(periodWord(old.period.unit, true))} up to ${shortDate(lastKept, locale)}`
 	const keep = `${kept} keep their results.`
-	if (samePeriod(old.period, next) && oldPeriod.from === newPeriod.from) {
-		if (next.unit === 'day') return `${keep} Today is evaluated with the new goal.`
+	const continues = samePeriod(old.period, next) && oldPeriod.from === newPeriod.from
+	if (continues && next.unit !== 'day') {
 		const span = capitalise(periodSpan(next))
 		return `${keep} ${span}, from ${shortDate(newPeriod.from, locale)}, ${next.count > 1 ? 'are' : 'is'} evaluated with the new goal.`
 	}
-	const cut = `${periodName(old.period, oldPeriod.from, today, locale)} ${old.period.unit !== 'day' && old.period.count > 1 ? 'aren\'t' : 'isn\'t'} evaluated.`
+	// The old period holding today is cut short, unless it starts today (it then has no day before the change)
+	const parts = [keep]
+	if (!continues && oldPeriod.from < today) {
+		parts.push(`${periodName(old.period, oldPeriod.from, today, locale)} ${old.period.count > 1 ? 'aren\'t' : 'isn\'t'} evaluated.`)
+	}
 	const from = next.unit === 'month' ? `, from ${shortDate(newPeriod.from, locale)}` : ''
-	const evaluated = `${periodName(next, newPeriod.from, today, locale)} ${next.unit !== 'day' && next.count > 1 ? 'are' : 'is'} evaluated with the new goal${from}.`
-	const reset = samePeriod(old.period, next) ? '' : ' The goal streak is reset, as the period changes.'
-	return `${keep} ${cut} ${evaluated}${reset}`
+	parts.push(`${periodName(next, newPeriod.from, today, locale)} ${next.count > 1 ? 'are' : 'is'} evaluated with the new goal${from}.`)
+	if (!samePeriod(old.period, next)) parts.push('The goal streak is reset, as the period changes.')
+	return parts.join(' ')
 }
 
 /**
@@ -729,7 +844,7 @@ export function hasFinishedPeriod(version: GoalVersion, today: string, firstDay:
  */
 export function endGoalText(sentence: string, period: GoalPeriod): string {
 	const earlier = period.count > 1 ? 'periods' : periodWord(period.unit, true)
-	return `Goal "${sentence}" ends today. Earlier ${earlier} keep their results; ${periodSpan(period)} isn't evaluated.`
+	return `Goal "${sentence}" ends today. Earlier ${earlier} keep their results; ${periodSpan(period)} ${period.count > 1 ? 'aren\'t' : 'isn\'t'} evaluated.`
 }
 
 /**
@@ -782,16 +897,15 @@ export function draftSentence(draft: GoalDraft, track: Track, locale: string = u
 			: { text: trimmed, number: null }
 	}
 	const count = draft.count.trim()
-	let per: string
-	if (draft.unit === 'day') per = perPeriod({ unit: 'day', count: 1 })
-	else if (/^\d+$/.test(count)) per = perPeriod({ unit: draft.unit, count: Number(count) })
-	else per = `per ${count === '' ? SENTENCE_GAP : count} ${draft.unit}s`
+	const per = /^\d+$/.test(count)
+		? perPeriod({ unit: draft.unit, count: Number(count) })
+		: `per ${count === '' ? SENTENCE_GAP : count} ${draft.unit}s`
 	return sentenceOf({
 		comparison: draft.comparison,
 		value: typed(draft.value),
 		value2: draft.comparison === 'between' ? typed(draft.value2) : null,
 		aggregate: track.type === 'number' ? draft.aggregate : null,
-		unit: draft.unit,
+		oneDay: draft.unit === 'day' && count === '1',
 		per,
 		options: track.type === 'choice' ? [...draft.options].sort((a, b) => a - b) : null,
 	}, track)
@@ -817,7 +931,6 @@ export function draftMissing(draft: GoalDraft, track: Track): boolean {
  * @param draft the form's fields as typed
  */
 export function draftPeriod(draft: GoalDraft): GoalPeriod | null {
-	if (draft.unit === 'day') return { unit: 'day', count: 1 }
 	const count = /^\s*\d+\s*$/.test(draft.count) ? Number(draft.count) : NaN
 	return count >= 1 && count <= MAX_PERIOD_COUNT ? { unit: draft.unit, count } : null
 }
@@ -870,16 +983,16 @@ function goalValueTextPlain(value: number, track: Track, locale: string): string
  */
 export function readDraft(draft: GoalDraft, track: Track, locale: string = userLocale): { fields: GoalFields | null, errors: Partial<Record<GoalDraftField, string>> } {
 	const errors: Partial<Record<GoalDraftField, string>> = {}
-	let count = 1
-	if (draft.unit !== 'day') {
-		count = /^\s*\d+\s*$/.test(draft.count) ? Number(draft.count) : NaN
-		if (!(count >= 1 && count <= MAX_PERIOD_COUNT)) errors.count = `Periods can be 1 to ${MAX_PERIOD_COUNT} weeks or months`
-	}
+	const count = /^\s*\d+\s*$/.test(draft.count) ? Number(draft.count) : NaN
+	if (!(count >= 1 && count <= MAX_PERIOD_COUNT)) errors.count = `Periods can be 1 to ${MAX_PERIOD_COUNT} days, weeks or months`
 	const period: GoalPeriod = { unit: draft.unit, count: errors.count ? 1 : count }
 
 	if (track.type === 'choice' && draft.options.length === 0) errors.options = 'Choice goals need at least one option'
 
-	const maxDays = period.unit === 'week' ? 7 * period.count : period.unit === 'month' ? 31 * period.count : 1
+	// While Every is wrong, its message is the one shown: no limit on the days
+	const maxDays = errors.count
+		? Infinity
+		: period.unit === 'week' ? 7 * period.count : period.unit === 'month' ? 31 * period.count : period.count
 	const read = (text: string): { value: number } | { error: string } => {
 		if (isCount(track)) {
 			const days = /^\s*\d+\s*$/.test(text) ? Number(text) : NaN
@@ -931,7 +1044,8 @@ export function readDraft(draft: GoalDraft, track: Track, locale: string = userL
 			comparison: draft.comparison,
 			value,
 			value2,
-			aggregate: track.type === 'number' ? (period.unit === 'day' ? 'average' : draft.aggregate) : null,
+			// Every 1 day is always an average
+			aggregate: track.type === 'number' ? (period.unit === 'day' && period.count === 1 ? 'average' : draft.aggregate) : null,
 			period,
 			options: track.type === 'choice' ? [...draft.options].sort((a, b) => a - b) : null,
 		},
@@ -954,7 +1068,6 @@ export function sameGoal(a: GoalFields, b: GoalFields, track: Track): boolean {
 		&& same(a.value, b.value)
 		&& same(a.value2, b.value2)
 		&& (track.type !== 'number' || a.aggregate === b.aggregate)
-		&& a.period.unit === b.period.unit
-		&& a.period.count === b.period.count
+		&& samePeriod(a.period, b.period)
 		&& (a.options ?? []).join(',') === (b.options ?? []).join(',')
 }

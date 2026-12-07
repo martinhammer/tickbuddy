@@ -17,9 +17,11 @@ export type GoalAggregate = 'sum' | 'average'
 export type PeriodUnit = 'day' | 'week' | 'month'
 
 /**
- * A goal's period: a day, or 1 to 99 weeks or months. `type` is "calendar",
- * the only one so far: answers always carry it, writes may leave it out
- * (missing is calendar).
+ * A goal's period: 1 to 99 days, weeks or months. `type` is "calendar"
+ * (weeks, months, 1 day) or "fixed" (days, 1 day too): answers always carry
+ * it; the web never sends it, so the server picks it (and a Fix keeps the
+ * version's own). Periods are compared by type, unit and count, 1 day
+ * read as calendar (`samePeriod` in goals.ts).
  */
 export interface GoalPeriod {
 	type?: string

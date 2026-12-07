@@ -85,8 +85,8 @@ const AGGREGATES: Choice<GoalAggregate>[] = [
 const TIMES_PER_DAY: Choice<string>[] = [{ id: '1', label: '1' }, { id: '0', label: '0' }]
 
 const units = computed<Choice<PeriodUnit>[]>(() => {
-	const plural = draft.value.unit !== 'day' && Number(draft.value.count) > 1
-	return (['day', 'week', 'month'] as PeriodUnit[]).map(unit => ({ id: unit, label: plural && unit !== 'day' ? `${unit}s` : unit }))
+	const plural = Number(draft.value.count) > 1
+	return (['day', 'week', 'month'] as PeriodUnit[]).map(unit => ({ id: unit, label: plural ? `${unit}s` : unit }))
 })
 
 function selectModel<T>(choices: () => Choice<T>[], get: () => T, set: (value: T) => void) {
@@ -97,14 +97,13 @@ function selectModel<T>(choices: () => Choice<T>[], get: () => T, set: (value: T
 }
 
 const comparison = selectModel(() => COMPARISONS, () => draft.value.comparison, (v) => { draft.value.comparison = v })
-const aggregate = selectModel(() => AGGREGATES, () => draft.value.aggregate, (v) => { draft.value.aggregate = v })
+// A goal per day (every 1 day) is, on a Number, always an average, shown
+// disabled; from 2 days the choice is back, as on weeks and months
+const aggregate = selectModel(() => AGGREGATES, () => isOneDay.value ? 'average' : draft.value.aggregate, (v) => { draft.value.aggregate = v })
 const unit = selectModel(() => units.value, () => draft.value.unit, (v) => {
 	draft.value.unit = v
-	// A day is always 1 and, on a Number, an average (shown disabled, as
-	// Every); back on week or month the average stays chosen. A count goal per
-	// day is 1 or 0.
-	if (v === 'day') {
-		draft.value.count = '1'
+	// A count goal per day is 1 or 0
+	if (isOneDay.value) {
 		draft.value.aggregate = 'average'
 		// The 1/0 select can't show anything else: an empty one waits for a choice
 		if (isCount.value) {
@@ -122,9 +121,10 @@ const chosenOptions = computed({
 	set: (chosen: { id: number }[] | null) => { draft.value.options = (chosen ?? []).map(c => c.id) },
 })
 
-const isDaily = computed(() => draft.value.unit === 'day')
+// Every 1 day: Every may be 2 to 99 days too
+const isOneDay = computed(() => draft.value.unit === 'day' && /^\s*1\s*$/.test(draft.value.count))
 const isBetween = computed(() => draft.value.comparison === 'between')
-const dailyTimes = computed(() => isCount.value && isDaily.value)
+const dailyTimes = computed(() => isCount.value && isOneDay.value)
 
 // "Times", "Value (km)", "From", "To"
 const valueLabel = computed(() => {
@@ -252,7 +252,7 @@ function onFormEscape(event: KeyboardEvent): void {
 				:options="AGGREGATES"
 				:clearable="false"
 				:searchable="false"
-				:disabled="isDaily"
+				:disabled="isOneDay"
 				input-label="Aggregate"
 				:class="$style.select">
 				<template #option="option">
@@ -263,7 +263,7 @@ function onFormEscape(event: KeyboardEvent): void {
 				</template>
 			</NcSelect>
 
-			<!-- A count goal per day can only be 1 or 0 -->
+			<!-- A count goal per day can only be 1 or 0; per N days it is typed -->
 			<template v-if="dailyTimes">
 				<NcSelect v-model="timesPerDay"
 					:options="TIMES_PER_DAY"
@@ -305,10 +305,9 @@ function onFormEscape(event: KeyboardEvent): void {
 			</template>
 
 			<NcTextField :id="ids.count"
-				:model-value="isDaily ? '1' : draft.count"
+				:model-value="draft.count"
 				label="Every"
 				inputmode="numeric"
-				:disabled="isDaily"
 				:error="!!errors.count"
 				:helper-text="errors.count ?? ''"
 				:class="$style.number"
@@ -418,8 +417,8 @@ function onFormEscape(event: KeyboardEvent): void {
 }
 
 /* A disabled NcSelect only greys its text; NcInputField fades the whole
-   field (.input-field--disabled, 9.14.1). Aggregate on a day sits beside the
-   disabled Every, so it fades the same way. */
+   field (.input-field--disabled, 9.14.1), so a disabled select fades the
+   same way. */
 .select:global(.nc-select.v-select.select.vs--disabled) {
 	opacity: 0.4;
 	filter: saturate(0.4);
