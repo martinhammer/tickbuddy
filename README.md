@@ -15,10 +15,11 @@ You can learn more about Tickbuddy and the companion apps over at [tickbuddy.app
 
 Key features available now:
 * Four track types: Yes/No, Counter, Number, Choice
-* Today screen to tick each track for one day, with the last seven days, the current streak and the day's note
+* Today screen to tick each track for one day, with the last seven days, the current streak, goal definition, status, hint and goal streak, and the day's note
 * Journal screen in two layouts (days down or tracks down), with a choice of which days can be changed, notes in the cells, and "Go to date"
 * Tracks screen to add, rename, reorder, archive, restore and delete tracks (i.e. events to be tracked), and to import and export
 * Short free-text notes on any track's day
+* Per track goal definition and tracking
 * Analytics screen with stats and various visualizations
 * Nextcloud dashboard widget
 * Import/export data in JSON format
@@ -28,7 +29,7 @@ Key features available now:
 
 Planned features:
 * Analytics enhancements
-* Setting and tracking of targets, goals and expectations
+* Potential further enhancements to goals
 * Migration options from other tools
 * Support for translations and accessibility
 * Maybe even a smartwatch app
@@ -49,16 +50,16 @@ Feel free to get in touch and/or submit an issue.
 ### Screenshots
 
 Today screen
-![Screenshot of view journal screen](img/Today_20261122.png)
+![Screenshot of view journal screen](img/Today_20261207.png)
 
 Journal screen
-![Screenshot of edit journal screen](img/Journal_20261122.png)
+![Screenshot of edit journal screen](img/Journal_20261207.png)
 
 Analytics screen
-![Screenshot of analytics screen](img/Analytics_20261122.png)
+![Screenshot of analytics screen](img/Analytics_20261207.png)
 
 Tracks screen
-![Screenshot of settings screen](img/Tracks_20261122.png)
+![Screenshot of settings screen](img/Tracks_20261207.png)
 
 Dashboard Widget
-![Screenshot of dashboard widget](img/Dashboard_20261122.png)
+![Screenshot of dashboard widget](img/Dashboard_20261207.png)
