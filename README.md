@@ -16,8 +16,8 @@ You can learn more about Tickbuddy and the companion apps over at [tickbuddy.app
 Key features available now:
 * Four track types: Yes/No, Counter, Number, Choice
 * Today screen to tick each track for one day, with the last seven days, the current streak, goal definition, status, hint and goal streak, and the day's note
-* Journal screen in two layouts (days down or tracks down), with a choice of which days can be changed, notes in the cells, and "Go to date"
-* Tracks screen to add, rename, reorder, archive, restore and delete tracks (i.e. events to be tracked), and to import and export
+* Journal screen in two layouts (days down or tracks down)
+* Tracks screen to add, rename, reorder, archive, restore and delete tracks (i.e. events to be tracked), manage goals and public links, and to import and export
 * Short free-text notes on any track's day
 * Per track goal definition and tracking
 * Analytics screen with stats and various visualizations
