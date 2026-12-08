@@ -7,9 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
-- Goals: a Goal tab in the track's sidebar, a goal line on Today, the goal in the Tracks list, goal cards in Analytics and a target in the dashboard widget and the Journal
-- Goals per day, per N days (in blocks from the goal's start date), per N weeks or per N months
-- A goal filter on Today and the Journal: all tracks, tracks with a goal, or those needed today
+- Goals: defined in Goal tab in the track's sidebar, and surfaced in Today, Journal, Analytics, Tracks, widget
+- Goals per day / week / month and per N days / weeks / months, with at leat / at most / exactly / between comparisons
 - API: `/api/goals`, `goal` on tracks, `goals` in stats (with `neededAtDayStart`), `firstDayOfWeek` in preferences (flag `goals`)
 
 ### Changed
