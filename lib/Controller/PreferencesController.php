@@ -10,6 +10,7 @@ use OCA\Tickbuddy\Service\EditableDays;
 use OCA\Tickbuddy\Service\ErrorReason;
 use OCA\Tickbuddy\Service\Flags;
 use OCA\Tickbuddy\Service\InvalidValueException;
+use OCA\Tickbuddy\Service\WeekStart;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\ApiRoute;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
@@ -20,7 +21,9 @@ use OCP\IRequest;
 
 /**
  * The web's toolbar choices, one value per device class (desktop, mobile).
- * Only the web reads these; other clients keep their own.
+ * Only the web reads these; other clients keep their own. Beside them,
+ * read-only, `firstDayOfWeek`: the user's Nextcloud setting, not Tickbuddy's,
+ * which every client may read (goals' weeks start on it).
  *
  * @psalm-import-type TickbuddyError from ResponseDefinitions
  * @psalm-import-type TickbuddyPreferences from ResponseDefinitions
@@ -30,6 +33,7 @@ use OCP\IRequest;
 class PreferencesController extends OCSController {
 	private const LAYOUTS = ['daysDown', 'tracksDown'];
 	private const EDITABLE_DAYS = EditableDays::VALUES;
+	private const GOAL_FILTERS = ['all', 'withGoal', 'neededToday'];
 
 	/**
 	 * Each choice that takes a name: its API field, user config key, allowed
@@ -41,6 +45,8 @@ class PreferencesController extends OCSController {
 		'journalLayoutMobile' => ['journal_layout_mobile', self::LAYOUTS, 'daysDown'],
 		'editableDaysDesktop' => ['editable_days_desktop', self::EDITABLE_DAYS, 'allDays'],
 		'editableDaysMobile' => ['editable_days_mobile', self::EDITABLE_DAYS, 'activeDay'],
+		'goalFilterDesktop' => ['goal_filter_desktop', self::GOAL_FILTERS, 'all'],
+		'goalFilterMobile' => ['goal_filter_mobile', self::GOAL_FILTERS, 'all'],
 	];
 
 	/** Each yes/no choice: its API field and user config key. Both start off. */
@@ -53,6 +59,7 @@ class PreferencesController extends OCSController {
 		string $appName,
 		IRequest $request,
 		private IUserConfig $config,
+		private WeekStart $weekStart,
 		private string $userId,
 	) {
 		parent::__construct($appName, $request);
@@ -60,6 +67,11 @@ class PreferencesController extends OCSController {
 
 	/**
 	 * Get the current user's preferences
+	 *
+	 * The eight toolbar choices are the web's own. `firstDayOfWeek` (0 Sunday to
+	 * 6 Saturday) is the user's first day of the week as Nextcloud has it
+	 * (Personal settings, else the locale's), read-only, the day goals' weeks
+	 * start on; see the `goals` capability.
 	 *
 	 * @return DataResponse<Http::STATUS_OK, TickbuddyPreferences, array{}>
 	 *
@@ -75,7 +87,8 @@ class PreferencesController extends OCSController {
 	 * Update the current user's preferences
 	 *
 	 * Only the fields sent change. Every value is checked before anything is
-	 * saved, so one unknown value saves nothing.
+	 * saved, so one unknown value saves nothing. `firstDayOfWeek` can't be
+	 * changed here (it is Nextcloud's) and is ignored if sent.
 	 *
 	 * @param ?string $journalLayoutDesktop Journal layout on desktop: "daysDown" or "tracksDown"
 	 * @param ?string $journalLayoutMobile Journal layout on mobile: "daysDown" or "tracksDown"
@@ -83,6 +96,8 @@ class PreferencesController extends OCSController {
 	 * @param string|int|float|bool|null $showPrivateMobile Whether private tracks are shown on mobile: true or false, as `showPrivateDesktop`
 	 * @param ?string $editableDaysDesktop Days a click can change on desktop: "activeDay", "activeAndPrevious", "oneWeek" or "allDays"
 	 * @param ?string $editableDaysMobile Days a click can change on mobile: "activeDay", "activeAndPrevious", "oneWeek" or "allDays"
+	 * @param ?string $goalFilterDesktop Tracks Today and the Journal show on desktop: "all", "withGoal" (a current goal) or "neededToday" (a goal that needed a tick today)
+	 * @param ?string $goalFilterMobile Tracks Today and the Journal show on mobile: as `goalFilterDesktop`
 	 * @return DataResponse<Http::STATUS_OK, TickbuddyPreferences, array{}>|DataResponse<Http::STATUS_BAD_REQUEST, TickbuddyError, array{}>
 	 *
 	 * 200: Preferences updated, all of them returned
@@ -98,12 +113,16 @@ class PreferencesController extends OCSController {
 		string|int|float|bool|null $showPrivateMobile = null,
 		?string $editableDaysDesktop = null,
 		?string $editableDaysMobile = null,
+		?string $goalFilterDesktop = null,
+		?string $goalFilterMobile = null,
 	): DataResponse {
 		$strings = [
 			'journalLayoutDesktop' => $journalLayoutDesktop,
 			'journalLayoutMobile' => $journalLayoutMobile,
 			'editableDaysDesktop' => $editableDaysDesktop,
 			'editableDaysMobile' => $editableDaysMobile,
+			'goalFilterDesktop' => $goalFilterDesktop,
+			'goalFilterMobile' => $goalFilterMobile,
 		];
 		try {
 			$bools = [
@@ -158,6 +177,9 @@ class PreferencesController extends OCSController {
 			'showPrivateMobile' => $bool('showPrivateMobile'),
 			'editableDaysDesktop' => $string('editableDaysDesktop'),
 			'editableDaysMobile' => $string('editableDaysMobile'),
+			'goalFilterDesktop' => $string('goalFilterDesktop'),
+			'goalFilterMobile' => $string('goalFilterMobile'),
+			'firstDayOfWeek' => $this->weekStart->forUser($this->userId),
 		];
 	}
 }

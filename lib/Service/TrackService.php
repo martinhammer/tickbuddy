@@ -45,6 +45,7 @@ class TrackService {
 		private StrictHandling $strictHandling,
 		private IDBConnection $db,
 		private TrackOptionMapper $optionMapper,
+		private GoalService $goalService,
 	) {
 	}
 
@@ -555,6 +556,7 @@ class TrackService {
 		$this->noteMapper->deleteByTrackId($id);
 		$this->publicLinkMapper->deleteByTrackId($id);
 		$this->optionMapper->deleteByTrackId($id);
+		$this->goalService->deleteForTrack($id, $userId);
 		$this->trackMapper->delete($track);
 	}
 }

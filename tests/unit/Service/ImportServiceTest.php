@@ -13,6 +13,7 @@ use OCA\Tickbuddy\Db\Track;
 use OCA\Tickbuddy\Db\TrackMapper;
 use OCA\Tickbuddy\Db\TrackOption;
 use OCA\Tickbuddy\Db\TrackOptionMapper;
+use OCA\Tickbuddy\Service\GoalService;
 use OCA\Tickbuddy\Service\ImportException;
 use OCA\Tickbuddy\Service\ImportService;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -30,6 +31,7 @@ final class ImportServiceTest extends TestCase {
 	private IDBConnection $db;
 	private LoggerInterface $logger;
 	private ImportService $service;
+	private GoalService $goalService;
 	private string $userId = 'testuser';
 	private ?string $file = null;
 
@@ -48,7 +50,9 @@ final class ImportServiceTest extends TestCase {
 		$timeFactory->method('getDateTime')->willReturn(new \DateTime('2026-10-20 09:00:00'));
 		$this->logger = $this->createMock(LoggerInterface::class);
 		$this->optionMapper = $this->createMock(TrackOptionMapper::class);
-		$this->service = new ImportService($this->trackMapper, $this->tickMapper, $this->noteMapper, $this->publicLinkMapper, $this->db, $timeFactory, $this->logger, $this->optionMapper);
+		$this->goalService = $this->createMock(GoalService::class);
+		$this->goalService->method('today')->willReturn('2026-10-20');
+		$this->service = new ImportService($this->trackMapper, $this->tickMapper, $this->noteMapper, $this->publicLinkMapper, $this->db, $timeFactory, $this->logger, $this->optionMapper, $this->goalService);
 
 		$this->trackMapper->method('insert')->willReturnCallback(function (Track $track): Track {
 			$track->setId(101 + count($this->insertedTracks));
@@ -1027,5 +1031,100 @@ final class ImportServiceTest extends TestCase {
 		$this->expectException(ImportException::class);
 		$this->expectExceptionMessage($message);
 		$this->import(['version' => 1, 'tracks' => $tracks, 'ticks' => $ticks]);
+	}
+
+	// --- Goals ---
+
+	/**
+	 * @param list<array<string, mixed>> $goals
+	 */
+	private function goalsBackup(array $goals): array {
+		$data = $this->duplicateNamesBackup();
+		$data['goals'] = $goals;
+		return $data;
+	}
+
+	public function testAFileWithoutGoalsAnswersAsBefore(): void {
+		$this->goalService->expects($this->never())->method('insertImported');
+
+		$this->assertSame(['tracks' => 3, 'ticks' => 4, 'notes' => 0], $this->import($this->duplicateNamesBackup()));
+	}
+
+	public function testGoalsAreImportedOnTheirTracks(): void {
+		$stored = [];
+		$this->goalService->method('insertImported')->willReturnCallback(function (string $user, int $trackId, array $versions) use (&$stored): void {
+			$stored[] = [$trackId, array_map(fn ($v) => [$v['fields']->value, $v['fields']->periodType, $v['since'], $v['until']], $versions)];
+		});
+
+		$result = $this->import($this->goalsBackup([
+			['track' => 'Cups of coffee', 'versions' => [
+				['comparison' => 'atMost', 'value' => 4, 'period' => ['unit' => 'day', 'count' => 1], 'since' => '2026-09-01', 'until' => '2026-10-01'],
+				['comparison' => 'atMost', 'value' => 3, 'period' => ['type' => 'calendar', 'unit' => 'day', 'count' => 1], 'since' => '2026-10-05'],
+			]],
+			['track' => 'Exercise', 'trackIndex' => 2, 'versions' => [
+				['comparison' => 'atLeast', 'value' => 2, 'period' => ['unit' => 'day', 'count' => 3], 'since' => '2026-09-07', 'until' => '2026-10-05'],
+				['comparison' => 'atLeast', 'value' => 3, 'period' => ['unit' => 'week', 'count' => 1], 'since' => '2026-10-05'],
+			]],
+		]));
+
+		$this->assertSame(['tracks' => 3, 'ticks' => 4, 'notes' => 0, 'goals' => 2], $result);
+		$this->assertSame([
+			// The first version has no period type: calendar on 1 day
+			[101, [[4, 'calendar', '2026-09-01', '2026-10-01'], [3, 'calendar', '2026-10-05', null]]],
+			// None on 3 days: fixed
+			[103, [[2, 'fixed', '2026-09-07', '2026-10-05'], [3, 'calendar', '2026-10-05', null]]],
+		], $stored);
+	}
+
+	/**
+	 * @return list<array{array<string, mixed>, string}>
+	 */
+	public static function badGoals(): array {
+		$week = ['unit' => 'week', 'count' => 1];
+		return [
+			[['track' => 'Cups of coffee', 'versions' => [['comparison' => 'often', 'value' => 1, 'period' => $week, 'since' => '2026-10-01']]], 'Goal of "Cups of coffee": Unknown value "often" for comparison'],
+			[['track' => 'Cups of coffee', 'versions' => [['comparison' => 'atLeast', 'value' => 1, 'period' => ['type' => 'rolling'] + $week, 'since' => '2026-10-01']]], 'Goal of "Cups of coffee": Unknown value "rolling" for period type'],
+			[['track' => 'Cups of coffee', 'versions' => [['comparison' => 'atLeast', 'value' => 1, 'period' => ['type' => 'fixed'] + $week, 'since' => '2026-10-01']]], 'Goal of "Cups of coffee": Unknown value "fixed" for period type'],
+			[['track' => 'Cups of coffee', 'versions' => [['comparison' => 'atLeast', 'value' => 1, 'period' => ['type' => 'calendar', 'unit' => 'day', 'count' => 3], 'since' => '2026-10-01']]], 'Goal of "Cups of coffee": Unknown value "calendar" for period type'],
+			[['track' => 'Nope', 'versions' => []], 'A goal is for a track "Nope" that isn\'t in the backup'],
+			[['track' => 'Cups of coffee', 'versions' => []], 'Goal of "Cups of coffee" has no versions'],
+			[['track' => 'Cups of coffee', 'versions' => [['comparison' => 'atLeast', 'value' => 1, 'period' => $week, 'since' => '2026-10-21']]], 'Goal of "Cups of coffee" has an invalid start date "2026-10-21"'],
+			[['track' => 'Cups of coffee', 'versions' => [['comparison' => 'atLeast', 'value' => 1, 'period' => $week, 'since' => '2026-10-01', 'until' => '2026-10-01']]], 'Goal of "Cups of coffee" has an invalid end date "2026-10-01"'],
+			[['track' => 'Cups of coffee', 'versions' => [
+				['comparison' => 'atLeast', 'value' => 1, 'period' => $week, 'since' => '2026-09-01', 'until' => '2026-10-02'],
+				['comparison' => 'atLeast', 'value' => 2, 'period' => $week, 'since' => '2026-10-01'],
+			]], 'Goals of "Cups of coffee" overlap on 2026-10-01'],
+			[['track' => 'Cups of coffee', 'versions' => [
+				['comparison' => 'atLeast', 'value' => 1, 'period' => $week, 'since' => '2026-09-01'],
+				['comparison' => 'atLeast', 'value' => 2, 'period' => $week, 'since' => '2026-10-01'],
+			]], 'Goals of "Cups of coffee" overlap on 2026-10-01'],
+		];
+	}
+
+	/**
+	 * @dataProvider badGoals
+	 * @param array<string, mixed> $goal
+	 */
+	public function testABadGoalFailsTheImportWithNothingWritten(array $goal, string $message): void {
+		$this->expectNoWrites();
+		$this->expectException(ImportException::class);
+		$this->expectExceptionMessage($message);
+
+		$this->import($this->goalsBackup([$goal]));
+	}
+
+	public function testTwoGoalsOnOneTrackFail(): void {
+		$this->expectNoWrites();
+		$this->expectExceptionMessage('Track "Cups of coffee" has more than one goal');
+		$version = ['comparison' => 'atLeast', 'value' => 1, 'period' => ['unit' => 'week', 'count' => 1], 'since' => '2026-10-01'];
+
+		$this->import($this->goalsBackup([['track' => 'Cups of coffee', 'versions' => [$version]], ['track' => 'Cups of coffee', 'versions' => [$version]]]));
+	}
+
+	public function testReplaceDeletesGoalsAndMergeKeepsThem(): void {
+		$this->goalService->expects($this->once())->method('deleteAllForUser')->with($this->userId);
+
+		$this->import($this->duplicateNamesBackup());
+		$this->import($this->duplicateNamesBackup(), ImportService::MODE_MERGE);
 	}
 }

@@ -8,19 +8,22 @@ import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcPopover from '@nextcloud/vue/components/NcPopover'
 import { useIsMobile } from '@nextcloud/vue/composables/useIsMobile'
-import { deleteNote, fetchNotes, fetchTicks, fetchTracks, incrementCounter, setNote, setValue, setYesNo } from '../api.ts'
+import { deleteNote, fetchNotes, fetchStats, fetchTicks, fetchTracks, incrementCounter, setNote, setValue, setYesNo } from '../api.ts'
 import { cellWrites, keepCells, replaceDays, tickKey } from '../cellWrites.ts'
 import { addDays, fmtDayLabel, parseDateStr, toDateStr } from '../dates.ts'
 import { isEditable, LOCKED_DAY_MESSAGE } from '../editableDays.ts'
-import { MDI_CALENDAR_OUTLINE, MDI_CALENDAR_TODAY, MDI_PHONE_ROTATE_LANDSCAPE, MDI_PHONE_ROTATE_PORTRAIT } from '../icons.ts'
-import type { JournalActions } from '../journal.ts'
+import { goalFilterEmptyTitle, goalFilterTrackIds } from '../goalFilter.ts'
+import { journalGoalTitle } from '../goals.ts'
+import { MDI_BULLSEYE_ARROW, MDI_CALENDAR_OUTLINE, MDI_CALENDAR_TODAY, MDI_PHONE_ROTATE_LANDSCAPE, MDI_PHONE_ROTATE_PORTRAIT } from '../icons.ts'
+import type { JournalActions, JournalGoal } from '../journal.ts'
 import { decimalsOf, toWire } from '../numberValue.ts'
-import { editableDays, journalLayout, loadPreferences, showPrivate } from '../preferences.ts'
-import type { Note, Tick, Track } from '../types.ts'
+import { editableDays, goalFilter, journalLayout, loadPreferences, showPrivate } from '../preferences.ts'
+import type { Note, Tick, Track, TrackStats } from '../types.ts'
 import { useToday } from '../useToday.ts'
 import { writeFailed } from '../writeErrors.ts'
 import DaysDownGrid from './DaysDownGrid.vue'
 import EditableDaysMenu from './EditableDaysMenu.vue'
+import GoalFilterMenu from './GoalFilterMenu.vue'
 import PrivateToggle from './PrivateToggle.vue'
 import TracksDownGrid from './TracksDownGrid.vue'
 
@@ -38,6 +41,8 @@ type LoadStatus = 'loading' | 'ready' | 'error'
 
 const status = ref<LoadStatus>('loading')
 const tracks = ref<Track[]>([])
+// As of the real today, for the goal targets and the goal filter
+const stats = ref<TrackStats[]>([])
 // Tick values and notes by tickKey(), for the days loaded
 const tickValues = ref<Record<string, number>>({})
 const notes = ref<Record<string, string>>({})
@@ -57,7 +62,9 @@ let loadSeq = 0
 let pageSeq = 0
 let inFlight = 0
 
-const { today, loaded } = useToday(() => load('quiet'))
+// A new day works the goal filter's list out again with the reload it brings
+let newDay = false
+const { today, loaded } = useToday(() => load('quiet'), () => { newDay = true })
 
 const firstDay = computed(() => anchor.value ?? today.value)
 
@@ -66,12 +73,46 @@ const dates = computed(() => Array.from({ length: daysLoaded.value }, (_, i) => 
 
 const visibleTracks = computed(() => showPrivate.value ? tracks.value : tracks.value.filter(t => !t.private))
 
-const view = computed<'loading' | 'error' | 'empty' | 'allPrivate' | 'grid'>(() => {
+// The goal filter's tracks, held from the view's load, a pick or a new day to
+// the next (null keeps every track): neither a tick nor a write on an earlier
+// day makes a row vanish. Always as of the real today, whichever days show.
+const keptIds = ref<Set<number> | null>(null)
+
+function workOutGoalFilter(): void {
+	keptIds.value = goalFilterTrackIds(tracks.value, stats.value, goalFilter.value)
+}
+
+watch(goalFilter, workOutGoalFilter)
+
+// After Show private, then the goal filter
+const shownTracks = computed(() => {
+	const kept = keptIds.value
+	return kept ? visibleTracks.value.filter(t => kept.has(t.id)) : visibleTracks.value
+})
+
+const view = computed<'loading' | 'error' | 'empty' | 'allPrivate' | 'goalEmpty' | 'grid'>(() => {
 	if (status.value === 'loading') return 'loading'
 	if (status.value === 'error') return 'error'
 	if (tracks.value.length === 0) return 'empty'
 	if (visibleTracks.value.length === 0) return 'allPrivate'
+	if (shownTracks.value.length === 0) return 'goalEmpty'
 	return 'grid'
+})
+
+// Each current goal's target and title line, as of the real today
+const goals = computed(() => {
+	const byTrack = new Map(stats.value.map(s => [s.trackId, s]))
+	const out = new Map<number, JournalGoal>()
+	for (const track of shownTracks.value) {
+		const version = track.goal
+		const goalStats = version ? byTrack.get(track.id)?.goals?.find(g => g.versionId === version.id) : undefined
+		if (!version || !goalStats) continue
+		out.set(track.id, {
+			needed: goalStats.state === 'neededToday',
+			title: journalGoalTitle(goalStats, version, track, today.value),
+		})
+	}
+	return out
 })
 
 // --- Toolbar ---
@@ -161,10 +202,16 @@ async function load(mode: 'initial' | 'page' | 'quiet' | 'retry'): Promise<void>
 	const tickMark = tickWrites.mark()
 	const noteMark = noteWrites.mark()
 	try {
-		const [t, k, n] = await Promise.all([fetchTracks(), fetchTicks(from, to), fetchNotes(from, to), loadPreferences()])
+		const [t, k, n, s] = await Promise.all([fetchTracks(), fetchTicks(from, to), fetchNotes(from, to), fetchStats(today.value), loadPreferences()])
 		// A newer load started meanwhile: let it have the last word.
 		if (seq !== loadSeq) return
 		tracks.value = t
+		stats.value = s
+		// The goal filter's list holds through quiet reloads and Go to date, but not a new day
+		if (mode === 'initial' || mode === 'retry' || newDay) {
+			newDay = false
+			workOutGoalFilter()
+		}
 		applyRange(from, to, k, n, tickMark, noteMark)
 		status.value = 'ready'
 		loaded()
@@ -206,11 +253,24 @@ function reload(): Promise<void> {
 }
 
 // --- Cells ---
+// A write on a goal track, on any day, can change how its goal stands today:
+// its target's colour and title follow (the goal filter's list doesn't)
+async function refreshStats(track: Track): Promise<void> {
+	if (!track.goal) return
+	try {
+		const [entry] = await fetchStats(today.value, { trackId: track.id })
+		if (entry) stats.value = stats.value.map(s => s.trackId === track.id ? entry : s)
+	} catch {
+		// The target catches up on the next load
+	}
+}
+
 // A cell's writes go one at a time, so its last answer is its value.
 async function onSetYesNo(track: Track, date: string, value: boolean, input: HTMLInputElement | null): Promise<void> {
 	const key = tickKey(track.id, date)
 	try {
 		tickValues.value[key] = await tickWrites.run(key, () => setYesNo(track.id, date, value))
+		refreshStats(track)
 	} catch (e) {
 		// The native checkbox flipped itself on click. The ticks are unchanged, so the
 		// rendered `:checked` prop is unchanged too and Vue patches nothing — the box would
@@ -224,6 +284,7 @@ async function onIncrement(track: Track, date: string, delta: number): Promise<v
 	const key = tickKey(track.id, date)
 	try {
 		tickValues.value[key] = await tickWrites.run(key, () => incrementCounter(track.id, date, delta))
+		refreshStats(track)
 	} catch (e) {
 		await writeFailed(e, track.name, reload)
 	}
@@ -239,6 +300,7 @@ async function onSetValue(track: Track, date: string, value: number | null): Pro
 		} else {
 			tickValues.value[key] = stored
 		}
+		refreshStats(track)
 		return true
 	} catch (e) {
 		await writeFailed(e, track.name, reload)
@@ -319,6 +381,7 @@ onMounted(() => {
 			</div>
 			<div :class="$style.toolbarEnd">
 				<PrivateToggle />
+				<GoalFilterMenu />
 				<NcButton variant="tertiary"
 					:aria-label="layoutLabel"
 					:title="layoutLabel"
@@ -343,6 +406,13 @@ onMounted(() => {
 			<NcEmptyContent v-else-if="view === 'allPrivate'"
 				name="All your tracks are private"
 				description="Use Show private to show them." />
+			<NcEmptyContent v-else-if="view === 'goalEmpty'"
+				:name="goalFilterEmptyTitle(visibleTracks, goalFilter)"
+				description="Use the Goal filter to see all tracks.">
+				<template #icon>
+					<NcIconSvgWrapper :path="MDI_BULLSEYE_ARROW" :class="$style.emptyIcon" />
+				</template>
+			</NcEmptyContent>
 			<NcEmptyContent v-else-if="view === 'error'"
 				name="Couldn't load your tracks"
 				description="Check your connection, then try again.">
@@ -354,14 +424,16 @@ onMounted(() => {
 			</NcEmptyContent>
 			<DaysDownGrid v-else-if="journalLayout === 'daysDown'"
 				:class="$style.grid"
-				:tracks="visibleTracks"
+				:tracks="shownTracks"
+				:goals="goals"
 				:dates="dates"
 				:today="today"
 				:actions="actions"
 				@more="loadMore" />
 			<TracksDownGrid v-else
 				:class="$style.grid"
-				:tracks="visibleTracks"
+				:tracks="shownTracks"
+				:goals="goals"
 				:dates="dates"
 				:today="today"
 				:actions="actions"
@@ -421,5 +493,9 @@ onMounted(() => {
 
 .link {
 	text-decoration: underline;
+}
+
+.emptyIcon {
+	color: var(--color-text-maxcontrast);
 }
 </style>

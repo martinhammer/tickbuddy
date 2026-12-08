@@ -16,10 +16,17 @@ now and then, in no fixed form, sometimes on a day without a tick. Nightly
 backup is the exception: the cron job writes the same one-line report every
 night, and on a failed run a note without a tick.
 
+Most tracks have a goal that follows the story (see GOALS): Alcohol's limit
+tightens over three weekly versions and then becomes a monthly one, Exercise
+has had the same weekly goal for years, Sweets had one that was given up,
+Weight is kept in a band, and the recent ones (Coffee per day, Kindness every
+3 days, Mood per 2 weeks) are only weeks old. Couch to 5k's goal ended when the
+track was archived; Nightly backup has none.
+
 Storage is sparse, matching the app: boolean tracks emit a row only on "yes"
 days; counter tracks emit a row only when the value is >= 1 (a zero means "no
 row"). Number and Choice tracks emit a row on every day with an entry, and
-none on a day without one. All track/tick/note shapes follow lib/Service/ImportService::importJson().
+none on a day without one. All track/tick/note/goal shapes follow lib/Service/ImportService::importJson().
 
 Usage:
     python3 generate-demo-data.py                 # writes tickbuddy-demo-data.json next to this script, ending today
@@ -251,6 +258,103 @@ BACKUP_FAILURES = [
 ]
 
 
+# --- Goals, in the export's shape (ExportService), one goal per track, versions
+# oldest first. Dates are given as anchors that resolve_goals() turns into real
+# dates, so the story keeps its shape whatever --start/--end say:
+#   ("frac", f)  a fraction of the whole range, as ALCOHOL_SEGMENTS
+#   ("back", n)  n days before --end
+#   ("date", d)  a fixed date (Couch to 5k's, like its ticks)
+# then snapped: "monday" back to that week's Monday, "month" back to the 1st,
+# None as is. A version's `until` is the next version's `since` unless given.
+# A version starting after --end is left out, an `until` after --end dropped.
+WEEK = {"type": "calendar", "unit": "week", "count": 1}
+GOALS = [
+    # Cutting down, one step at a time; the weekly versions carry one goal
+    # streak, the monthly one starts a new stretch.
+    {"track": "Alcohol", "versions": [
+        {"comparison": "atMost", "value": 3, "period": WEEK, "since": (("frac", 0.37), "monday")},
+        {"comparison": "atMost", "value": 2, "period": WEEK, "since": (("frac", 0.54), "monday")},
+        {"comparison": "atMost", "value": 1, "period": WEEK, "since": (("frac", 0.78), "monday")},
+        {"comparison": "atMost", "value": 3, "period": {"type": "calendar", "unit": "month", "count": 1},
+         "since": (("frac", 0.94), "month")},
+    ]},
+    {"track": "Exercise", "versions": [
+        {"comparison": "atLeast", "value": 4, "period": WEEK, "since": (("frac", 0.50), "monday")},
+    ]},
+    {"track": "Cups of coffee", "versions": [
+        {"comparison": "atMost", "value": 4, "period": {"type": "calendar", "unit": "day", "count": 1},
+         "since": (("back", 41), "monday")},
+    ]},
+    # Given up: no current goal, only an earlier one.
+    {"track": "Sweets", "versions": [
+        {"comparison": "atMost", "value": 12, "period": WEEK, "since": (("frac", 0.70), "monday"),
+         "until": (("frac", 0.955), "monday")},
+    ]},
+    {"track": "Weight", "versions": [
+        {"comparison": "between", "value": 77.5, "value2": 78.5, "aggregate": "average",
+         "period": {"type": "calendar", "unit": "month", "count": 1}, "since": (("frac", 0.85), "month")},
+    ]},
+    # Seven 3-day blocks, the last one ending on --end (see KINDNESS_NEEDED_TODAY).
+    {"track": "Act of kindness", "versions": [
+        {"comparison": "atLeast", "value": 2, "period": {"type": "fixed", "unit": "day", "count": 3},
+         "since": (("back", 20), None)},
+    ]},
+    {"track": "Mood", "versions": [
+        {"comparison": "atLeast", "value": 8, "options": [4, 5],   # Good or Great
+         "period": {"type": "calendar", "unit": "week", "count": 2}, "since": (("back", 90), "monday")},
+    ]},
+    # Ended on the day the track was archived.
+    {"track": "Couch to 5k", "versions": [
+        {"comparison": "atLeast", "value": 3, "period": WEEK,
+         "since": (("date", "2025-12-01"), None), "until": (("date", "2026-03-02"), None)},
+    ]},
+]
+
+# Act of kindness: the last 3-day block of its goal ends on --end; exactly one
+# kind act on its first two days and none yet on --end leaves the goal
+# "Needed today" (its state and the goal filter), one tick away from met.
+KINDNESS_NEEDED_TODAY = ((2, True), (1, False), (0, False))   # (days before --end, kind)
+
+
+def resolve_goals(start: date, end: date) -> list[dict]:
+    total = (end - start).days
+
+    def resolve(anchor) -> date:
+        (kind, arg), snap = anchor
+        if kind == "frac":
+            d = start + timedelta(days=round(arg * total))
+        elif kind == "back":
+            d = end - timedelta(days=arg)
+        else:
+            d = date.fromisoformat(arg)
+        if snap == "monday":
+            d -= timedelta(days=d.weekday())
+        elif snap == "month":
+            d = d.replace(day=1)
+        return d
+
+    goals = []
+    for goal in GOALS:
+        versions = []
+        for v in goal["versions"]:
+            since = resolve(v["since"])
+            if since > end:
+                break
+            out = {k: v[k] for k in ("comparison", "value", "value2", "aggregate", "period", "options") if k in v}
+            out["since"] = since.isoformat()
+            if "until" in v:
+                out["until"] = resolve(v["until"]).isoformat()
+            if versions and "until" not in versions[-1]:
+                versions[-1]["until"] = out["since"]
+            versions.append(out)
+        for v in versions:
+            if "until" in v and v["until"] > end.isoformat():
+                del v["until"]
+        if versions:
+            goals.append({"track": goal["track"], "versions": versions})
+    return goals
+
+
 def lerp(a: float, b: float, t: float) -> float:
     return a + (b - a) * t
 
@@ -288,6 +392,7 @@ def generate(start: date, end: date, seed: int) -> dict:
         days.append(d)
         d += timedelta(days=1)
     total = len(days)
+    kindness_override = {end - timedelta(days=n): kind for n, kind in KINDNESS_NEEDED_TODAY}
 
     ticks: list[dict] = []
     notes: dict[tuple[str, date], str] = {}
@@ -345,6 +450,8 @@ def generate(start: date, end: date, seed: int) -> dict:
         if drank:
             sm_p -= 0.08
         kind = random.random() < min(0.95, max(0.2, sm_p))
+        # Set after the draw, so the stream (and every later tick) stays as it was
+        kind = kindness_override.get(day, kind)
         if kind:
             add("Act of kindness", day)
             maybe_note("Act of kindness", day, True)
@@ -432,6 +539,7 @@ def generate(start: date, end: date, seed: int) -> dict:
             {"track": track, "date": day.isoformat(), "text": text}
             for (track, day), text in sorted(notes.items(), key=lambda kv: (kv[0][1], kv[0][0]))
         ],
+        "goals": resolve_goals(start, end),
     }
 
 
@@ -470,6 +578,15 @@ def print_summary(data: dict, start: date, end: date) -> None:
         mood = mean(values[("Mood", y)])
         print(f"{y:<6}{dd:>6}{alcohol:>9.0f}%{ex:>10.0f}%{backed_up:>8.0f}%{kg:>7}{mood:>6}")
     print("Notes per track: " + ", ".join(f"{t} {c}" for t, c in sorted(note_counts.items())))
+    print("Goals:")
+    for g in data["goals"]:
+        parts = []
+        for v in g["versions"]:
+            p = v["period"]
+            value = f"{v['value']}..{v['value2']}" if "value2" in v else v["value"]
+            parts.append(f"{v['comparison']} {value} per {p['count']} {p['unit']} "
+                         f"{v['since']}..{v.get('until', '')}")
+        print(f"  {g['track']}: " + " | ".join(parts))
 
 
 def main() -> None:

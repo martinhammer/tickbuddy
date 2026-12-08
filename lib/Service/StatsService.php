@@ -23,6 +23,7 @@ use OCP\AppFramework\Utility\ITimeFactory;
  *
  * @psalm-import-type TickbuddyRun from ResponseDefinitions
  * @psalm-import-type TickbuddyStats from ResponseDefinitions
+ * @psalm-import-type TickbuddyGoalStats from ResponseDefinitions
  */
 class StatsService {
 	private const SECONDS_PER_DAY = 86400;
@@ -32,6 +33,8 @@ class StatsService {
 		private TickMapper $tickMapper,
 		private TrackService $trackService,
 		private ITimeFactory $timeFactory,
+		private GoalService $goalService,
+		private WeekStart $weekStart,
 	) {
 	}
 
@@ -74,8 +77,11 @@ class StatsService {
 			? [$this->trackService->find($trackId, $userId)]
 			: $this->trackService->findAll($userId, $includeArchived, $includeAllTypes);
 		$values = $this->tickMapper->findValuesByUser($userId, $last, $trackId, $start);
+		$goals = $this->goalService->forTracks($userId, $trackId);
+		// Read once per call, only when there are goals: a change moves every weekly result
+		$weekStart = $goals === [] ? 1 : $this->weekStart->forUser($userId);
 
-		return array_values(array_map(function (Track $track) use ($values, $last, $start, $includeRuns): array {
+		return array_values(array_map(function (Track $track) use ($userId, $values, $last, $start, $includeRuns, $goals, $weekStart, $today): array {
 			$archivedAt = $track->getArchivedAt();
 			$end = $archivedAt !== null && $archivedAt < $last ? $archivedAt : $last;
 			$type = $track->getType();
@@ -89,8 +95,45 @@ class StatsService {
 				$stats['maxValue'] = null;
 				$stats['minValue'] = null;
 			}
+			// "As the day began" is about the real today only, never an archived track's day
+			$realToday = $archivedAt === null && $end === $today ? $today : null;
+			$stats['goals'] = $this->goalStats($userId, $track, $goals[$track->getId()] ?? [], $values[$track->getId()] ?? [], $start, $last, $end, $weekStart, $realToday);
 			return ['trackId' => $track->getId()] + $stats;
 		}, $tracks));
+	}
+
+	/**
+	 * A track's goals as of its end day. Goals ignore `from`: when it is later
+	 * than a version's first period, the track's values are read again from
+	 * there.
+	 *
+	 * @param list<GoalRecord> $records
+	 * @param array<string, int> $values The track's values from $start (or all)
+	 * @return list<TickbuddyGoalStats>
+	 */
+	private function goalStats(string $userId, Track $track, array $records, array $values, ?string $start, string $last, string $end, int $weekStart, ?string $today): array {
+		if ($records === []) {
+			return [];
+		}
+		if ($start !== null) {
+			$earliest = min(array_map(fn (GoalRecord $r) => $r->versions === [] ? $start : $r->versions[0]->getSinceDate(), $records));
+			// The first period can start up to a month before the first `since`
+			$anchor = gmdate('Y-m-01', (int)strtotime($earliest . ' UTC -7 days'));
+			if ($anchor < $start) {
+				$values = $this->tickMapper->findValuesByUser($userId, $last, $track->getId(), $anchor)[$track->getId()] ?? [];
+			}
+		}
+		$type = $track->getType();
+		$decimalPlaces = $type === 'number' ? ($track->getDecimalPlaces() ?? TrackService::DEFAULT_DECIMAL_PLACES) : null;
+		$entries = [];
+		foreach ($records as $record) {
+			if ($record->versions === []) {
+				continue;
+			}
+			$entries[] = ['goalId' => $record->goal->getId()]
+				+ GoalEvaluator::evaluate($values, $record->toEvaluator(), $end, $weekStart, $type, $decimalPlaces, $today);
+		}
+		return $entries;
 	}
 
 	/**

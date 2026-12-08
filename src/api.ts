@@ -1,7 +1,7 @@
 import axios from '@nextcloud/axios'
 import { generateOcsUrl } from '@nextcloud/router'
 import { isTickbuddyApiUrl, PREFER_STRICT } from './strictHandling.ts'
-import type { EditableDays, LinkPermission, Note, Preferences, PublicLink, Tick, Track, TrackStats } from './types.ts'
+import type { EditableDays, Goal, GoalFields, LinkPermission, Note, Preferences, PublicLink, Tick, Track, TrackStats } from './types.ts'
 
 let strictRegistered = false
 
@@ -244,4 +244,95 @@ export async function renamePublicLink(id: number, name: string): Promise<Public
  */
 export async function revokePublicLink(id: number): Promise<void> {
 	await axios.delete(generateOcsUrl(`/apps/tickbuddy/api/public-links/${id}`))
+}
+
+// --- Goals (flag `goals`) ---
+// Sent as JSON, as New track does, so `period` is an object and `options` a list
+
+function goalBody(fields: GoalFields): Record<string, unknown> {
+	return {
+		comparison: fields.comparison,
+		value: fields.value,
+		value2: fields.value2,
+		aggregate: fields.aggregate,
+		period: fields.period,
+		options: fields.options,
+	}
+}
+
+/**
+ * A track's goals with every version (one per track for now).
+ *
+ * @param trackId the track
+ */
+export async function fetchGoals(trackId: number): Promise<Goal[]> {
+	const response = await axios.get(generateOcsUrl('/apps/tickbuddy/api/goals'), { params: { trackId } })
+	return response.data.ocs.data
+}
+
+/**
+ * Create a track's goal with its first version.
+ *
+ * @param trackId the track
+ * @param fields the goal
+ * @param since its first day, YYYY-MM-DD
+ */
+export async function createGoal(trackId: number, fields: GoalFields, since: string): Promise<Goal> {
+	const response = await axios.post(generateOcsUrl('/apps/tickbuddy/api/goals'), { trackId, ...goalBody(fields), since })
+	return response.data.ocs.data
+}
+
+/**
+ * A new version from `since`; a running current version ends that day.
+ *
+ * @param goalId the goal
+ * @param fields the new goal
+ * @param since its first day, YYYY-MM-DD
+ */
+export async function addGoalVersion(goalId: number, fields: GoalFields, since: string): Promise<Goal> {
+	const response = await axios.post(generateOcsUrl(`/apps/tickbuddy/api/goals/${goalId}/versions`), { ...goalBody(fields), since })
+	return response.data.ocs.data
+}
+
+/**
+ * Fix a version in place: every field, its dates kept.
+ *
+ * @param goalId the goal
+ * @param versionId the version
+ * @param fields the corrected goal
+ */
+export async function fixGoalVersion(goalId: number, versionId: number, fields: GoalFields): Promise<Goal> {
+	const response = await axios.put(generateOcsUrl(`/apps/tickbuddy/api/goals/${goalId}/versions/${versionId}`), goalBody(fields))
+	return response.data.ocs.data
+}
+
+/**
+ * End the current version: `until` is the first day it no longer applies.
+ *
+ * @param goalId the goal
+ * @param versionId the current version
+ * @param until YYYY-MM-DD
+ */
+export async function endGoalVersion(goalId: number, versionId: number, until: string): Promise<Goal> {
+	const response = await axios.put(generateOcsUrl(`/apps/tickbuddy/api/goals/${goalId}/versions/${versionId}`), { until })
+	return response.data.ocs.data
+}
+
+/**
+ * Delete a version (its days have no goal); the only one deletes the goal.
+ *
+ * @param goalId the goal
+ * @param versionId the version
+ */
+export async function deleteGoalVersion(goalId: number, versionId: number): Promise<void> {
+	await axios.delete(generateOcsUrl(`/apps/tickbuddy/api/goals/${goalId}/versions/${versionId}`))
+}
+
+/**
+ * Delete a goal and every version.
+ *
+ * @param goalId the goal
+ */
+export async function deleteGoal(goalId: number): Promise<void> {
+	await axios.delete(generateOcsUrl(`/apps/tickbuddy/api/goals/${goalId}`))
 }

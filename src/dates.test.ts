@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { addDays, dayHeading, isoWeek, parseDateStr, squaresEnd, toDateStr } from './dates.ts'
+import { addDays, comingDayName, dayHeading, fmtWeekLabel, isoWeek, parseDateStr, squaresEnd, toDateStr } from './dates.ts'
 
 describe('addDays', () => {
 	it('crosses month and year ends', () => {
@@ -130,4 +130,32 @@ describe('isoWeek', () => {
 			}
 		})
 	}
+})
+
+describe('fmtWeekLabel', () => {
+	it('labels a week by its first date, with the year outside this one', () => {
+		expect(fmtWeekLabel('2026-11-30', '2026-12-03', 'en-GB')).toBe('30 Nov')
+		expect(fmtWeekLabel('2025-12-29', '2026-12-03', 'en-GB')).toBe('29 Dec 2025')
+	})
+})
+
+describe('comingDayName', () => {
+	// Monday 7 Dec 2026
+	const today = '2026-12-07'
+
+	it.each([
+		['2026-12-07', 'today'],
+		['2026-12-08', 'tomorrow'],
+		['2026-12-09', 'Wednesday'],
+		['2026-12-13', 'Sunday'],
+		['2026-12-14', '14 Dec'],
+		['2027-01-03', '3 Jan 2027'],
+	])('%s is %s', (day, expected) => {
+		expect(comingDayName(day, today, 'en-GB')).toBe(expected)
+	})
+
+	it('names the weekday across the new year and a DST change', () => {
+		expect(comingDayName('2027-01-02', '2026-12-28', 'en-GB')).toBe('Saturday')
+		expect(comingDayName('2026-10-27', '2026-10-24', 'en-GB')).toBe('Tuesday')
+	})
 })

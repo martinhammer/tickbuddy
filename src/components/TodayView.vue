@@ -9,14 +9,16 @@ import { deleteNote, fetchNotes, fetchStats, fetchTicks, fetchTracks, incrementC
 import { cellWrites, keepCells, replaceDays, tickKey } from '../cellWrites.ts'
 import { addDays, dayHeading, squaresEnd } from '../dates.ts'
 import { isEditable, LOCKED_DAY_MESSAGE } from '../editableDays.ts'
+import { goalFilterEmptyTitle, goalFilterTrackIds } from '../goalFilter.ts'
 import { fillFor, getPrimaryColor, trackLevel } from '../heatmap.ts'
-import { MDI_CALENDAR_TODAY, MDI_CHEVRON_LEFT, MDI_CHEVRON_RIGHT } from '../icons.ts'
+import { MDI_BULLSEYE_ARROW, MDI_CALENDAR_TODAY, MDI_CHEVRON_LEFT, MDI_CHEVRON_RIGHT } from '../icons.ts'
 import { decimalsOf, toWire } from '../numberValue.ts'
-import { editableDays, loadPreferences, showPrivate } from '../preferences.ts'
+import { editableDays, goalFilter, loadPreferences, showPrivate } from '../preferences.ts'
 import type { Track, TrackStats } from '../types.ts'
 import { useToday } from '../useToday.ts'
 import { writeFailed } from '../writeErrors.ts'
 import EditableDaysMenu from './EditableDaysMenu.vue'
+import GoalFilterMenu from './GoalFilterMenu.vue'
 import PrivateToggle from './PrivateToggle.vue'
 import TodayRow from './TodayRow.vue'
 
@@ -45,17 +47,37 @@ let loadSeq = 0
 let daySeq = 0
 let inFlight = 0
 
-const { today, loaded } = useToday(() => load('quiet'))
+// A new day works the goal filter's list out again with the reload it brings
+let newDay = false
+const { today, loaded } = useToday(() => load('quiet'), () => { newDay = true })
 
 const shownDay = computed(() => props.day ?? today.value)
 
 const visibleTracks = computed(() => showPrivate.value ? tracks.value : tracks.value.filter(t => !t.private))
 
-const view = computed<'loading' | 'error' | 'empty' | 'allPrivate' | 'list'>(() => {
+// The goal filter's tracks, held from the view's load, a pick or a new day to
+// the next (null keeps every track): a tick never makes a row vanish. Always
+// as of the real today, whatever day is shown.
+const keptIds = ref<Set<number> | null>(null)
+
+function workOutGoalFilter(): void {
+	keptIds.value = goalFilterTrackIds(tracks.value, stats.value, goalFilter.value)
+}
+
+watch(goalFilter, workOutGoalFilter)
+
+// After Show private, then the goal filter
+const shownTracks = computed(() => {
+	const kept = keptIds.value
+	return kept ? visibleTracks.value.filter(t => kept.has(t.id)) : visibleTracks.value
+})
+
+const view = computed<'loading' | 'error' | 'empty' | 'allPrivate' | 'goalEmpty' | 'list'>(() => {
 	if (status.value === 'loading') return 'loading'
 	if (status.value === 'error') return 'error'
 	if (tracks.value.length === 0) return 'empty'
 	if (visibleTracks.value.length === 0) return 'allPrivate'
+	if (shownTracks.value.length === 0) return 'goalEmpty'
 	return 'list'
 })
 
@@ -63,7 +85,7 @@ const statsByTrack = computed(() => new Map(stats.value.map(s => [s.trackId, s])
 
 // A Number or Choice on screen widens the value column, on every row. Only the tracks
 // shown count: a hidden private track changing the layout would hint that it exists.
-const wideControls = computed(() => visibleTracks.value.some(t => t.type === 'number' || t.type === 'choice'))
+const wideControls = computed(() => shownTracks.value.some(t => t.type === 'number' || t.type === 'choice'))
 
 // The squares follow the day shown (squaresEnd), newest first, its square
 // outlined; the run stays today's.
@@ -88,7 +110,7 @@ function goToDay(day: string): void {
 
 // --- Rows ---
 // A day without a tick is null: for a Number, 0 is a reading
-const rows = computed(() => visibleTracks.value.map((track) => {
+const rows = computed(() => shownTracks.value.map((track) => {
 	const trackStats = statsByTrack.value.get(track.id)
 	return {
 		track,
@@ -133,6 +155,11 @@ async function load(mode: 'initial' | 'quiet' | 'retry'): Promise<void> {
 		if (seq !== loadSeq) return
 		tracks.value = t
 		stats.value = s
+		// The goal filter's list holds through quiet reloads, but not a new day
+		if (mode !== 'quiet' || newDay) {
+			newDay = false
+			workOutGoalFilter()
+		}
 		const values: Record<string, number> = {}
 		for (const tick of [...k, ...dayTicks]) values[tickKey(tick.trackId, tick.date)] = tick.value
 		// A cell written since this load started keeps what the write left
@@ -286,6 +313,7 @@ onMounted(() => {
 			</div>
 			<div :class="$style.actions">
 				<PrivateToggle />
+				<GoalFilterMenu />
 				<EditableDaysMenu v-if="showEditableDays" @changed="changedEditableDaysOn = shownDay" />
 				<NcButton v-if="shownDay !== today" variant="secondary" @click="goToDay(today)">
 					<template #icon>
@@ -322,6 +350,13 @@ onMounted(() => {
 		<NcEmptyContent v-else-if="view === 'allPrivate'"
 			name="All your tracks are private"
 			description="Use Show private to show them." />
+		<NcEmptyContent v-else-if="view === 'goalEmpty'"
+			:name="goalFilterEmptyTitle(visibleTracks, goalFilter)"
+			description="Use the Goal filter to see all tracks.">
+			<template #icon>
+				<NcIconSvgWrapper :path="MDI_BULLSEYE_ARROW" :class="$style.emptyIcon" />
+			</template>
+		</NcEmptyContent>
 		<NcEmptyContent v-else-if="view === 'error'"
 			name="Couldn't load your tracks"
 			description="Check your connection, then try again.">
@@ -339,6 +374,7 @@ onMounted(() => {
 				:value="row.value"
 				:squares="row.squares"
 				:stats="row.stats"
+				:today="today"
 				:note="row.note"
 				:locked="locked"
 				:save-value="valueSaver(row.track)"
@@ -400,6 +436,10 @@ onMounted(() => {
 
 .link {
 	text-decoration: underline;
+}
+
+.emptyIcon {
+	color: var(--color-text-maxcontrast);
 }
 
 /* Three columns every row takes as a subgrid: the name block, the value (its

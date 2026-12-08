@@ -1,5 +1,12 @@
 import type { Track } from './types.ts'
 
+/** A current goal as the Journal shows it: the target, in the theme colour while needed today, and the title's line */
+export interface JournalGoal {
+	needed: boolean
+	/** "◎ At least 5 times per week · Needed today" (journalGoalTitle) */
+	title: string
+}
+
 /** What a Journal cell can ask of the Journal, which owns the data. */
 export interface JournalActions {
 	/** The stored value, null without a tick (Yes/No and Counter read that as 0) */

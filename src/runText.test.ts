@@ -12,6 +12,7 @@ function stats(current: Run | null, upToYesterday = false): TrackStats {
 		peak7: 0,
 		current,
 		upToYesterday,
+		goals: [],
 		longestStreak: null,
 		longestBreak: null,
 		firstTick: null,

@@ -4,11 +4,16 @@ declare(strict_types=1);
 
 namespace Service;
 
+use OCA\Tickbuddy\Db\Goal;
+use OCA\Tickbuddy\Db\GoalVersion;
 use OCA\Tickbuddy\Db\TickMapper;
 use OCA\Tickbuddy\Db\Track;
+use OCA\Tickbuddy\Service\GoalRecord;
+use OCA\Tickbuddy\Service\GoalService;
 use OCA\Tickbuddy\Service\InvalidValueException;
 use OCA\Tickbuddy\Service\StatsService;
 use OCA\Tickbuddy\Service\TrackService;
+use OCA\Tickbuddy\Service\WeekStart;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use PHPUnit\Framework\TestCase;
@@ -21,6 +26,8 @@ final class StatsServiceTest extends TestCase {
 	private TickMapper $tickMapper;
 	private TrackService $trackService;
 	private StatsService $service;
+	private GoalService $goalService;
+	private WeekStart $weekStart;
 	private string $userId = 'testuser';
 
 	protected function setUp(): void {
@@ -28,7 +35,10 @@ final class StatsServiceTest extends TestCase {
 		$this->trackService = $this->createMock(TrackService::class);
 		$timeFactory = $this->createMock(ITimeFactory::class);
 		$timeFactory->method('getDateTime')->willReturn(new \DateTime('2026-10-15 01:30:00'));
-		$this->service = new StatsService($this->tickMapper, $this->trackService, $timeFactory);
+		$this->goalService = $this->createMock(GoalService::class);
+		$this->weekStart = $this->createMock(WeekStart::class);
+		$this->weekStart->method('forUser')->willReturn(1);
+		$this->service = new StatsService($this->tickMapper, $this->trackService, $timeFactory, $this->goalService, $this->weekStart);
 	}
 
 	/** @return list<string> */
@@ -433,7 +443,7 @@ final class StatsServiceTest extends TestCase {
 
 		$s = $this->service->forUser($this->userId, self::TODAY, 3, true, false, '2026-01-01', '2026-12-31')[0];
 
-		$this->assertSame(['trackId' => 3] + StatsService::summarise([], self::TODAY, true), $s);
+		$this->assertSame(['trackId' => 3] + StatsService::summarise([], self::TODAY, true) + ['goals' => []], $s);
 	}
 
 	public function testATrackArchivedInsideThePeriodStopsOnItsArchiveDate(): void {
@@ -577,5 +587,88 @@ final class StatsServiceTest extends TestCase {
 		$this->tickMapper->method('findValuesByUser')->willReturn([]);
 
 		$this->service->forUser($this->userId, self::TODAY, null, false, false, '', '', false);
+	}
+
+	private static function goalRecord(int $trackId, string $since, ?string $until = null, int $value = 3): GoalRecord {
+		$goal = new Goal();
+		$goal->setId(12);
+		$goal->setTrackId($trackId);
+		$version = new GoalVersion();
+		$version->setId(41);
+		$version->setGoalId(12);
+		$version->setComparison('atLeast');
+		$version->setValue($value);
+		$version->setPeriodUnit('week');
+		$version->setPeriodCount(1);
+		$version->setSinceDate($since);
+		$version->setUntilDate($until);
+		return new GoalRecord($goal, [$version], []);
+	}
+
+	// --- Goals ---
+
+	public function testATrackWithoutAGoalHasNone(): void {
+		$this->trackService->method('find')->willReturn($this->makeTrack(3));
+		$this->tickMapper->method('findValuesByUser')->willReturn([]);
+		$this->weekStart->expects($this->never())->method('forUser');
+
+		$this->assertSame([], $this->service->forUser($this->userId, self::TODAY, 3, false, false)[0]['goals']);
+	}
+
+	public function testAGoalsEntryAndExistingFieldsUnchanged(): void {
+		$this->trackService->method('find')->willReturn($this->makeTrack(3));
+		// Monday 5 Oct to today, Thursday 8 Oct: three days ticked, the goal met
+		$values = [3 => ['2026-10-05' => 1, '2026-10-06' => 1, '2026-10-07' => 1]];
+		$this->tickMapper->method('findValuesByUser')->willReturn($values);
+		$this->goalService->method('forTracks')->with($this->userId, 3)->willReturn([3 => [self::goalRecord(3, '2026-10-05')]]);
+
+		$s = $this->service->forUser($this->userId, self::TODAY, 3, false, false)[0];
+
+		$this->assertSame(['trackId' => 3] + StatsService::summarise($values[3], self::TODAY, false) + ['goals' => $s['goals']], $s);
+		$this->assertSame(12, $s['goals'][0]['goalId']);
+		$this->assertSame(41, $s['goals'][0]['versionId']);
+		$this->assertSame('met', $s['goals'][0]['state']);
+		$this->assertSame(['from' => '2026-10-05', 'to' => '2026-10-11'], $s['goals'][0]['period']);
+	}
+
+	public function testGoalsIgnoreFromAndReadTheValuesFromTheirFirstPeriod(): void {
+		$this->trackService->method('find')->willReturn($this->makeTrack(3));
+		$this->goalService->method('forTracks')->willReturn([3 => [self::goalRecord(3, '2026-09-30')]]);
+		$this->tickMapper->expects($this->exactly(2))->method('findValuesByUser')
+			->willReturnCallback(fn (string $user, string $to, ?int $trackId, ?string $from) => $from === '2026-10-01'
+				? [3 => ['2026-10-01' => 1]]
+				// Read again from the 1st of the month a week before `since`
+				: ($from === '2026-09-01' ? [3 => ['2026-09-28' => 1, '2026-09-29' => 1, '2026-10-01' => 1]] : []));
+
+		$s = $this->service->forUser($this->userId, self::TODAY, 3, false, false, '2026-10-01')[0];
+
+		$this->assertSame(1, $s['total']);
+		// The week of 28 Sep: three days, met; this week open
+		$this->assertSame(1, $s['goals'][0]['periodsMet']);
+	}
+
+	public function testNeededAtDayStartOnlyForTheRealTodayOfAnActiveTrack(): void {
+		// At least 5 this week, Monday ticked: 4 more, Thursday to Sunday left
+		$this->tickMapper->method('findValuesByUser')->willReturn([3 => ['2026-10-05' => 1, '2026-10-08' => 1]]);
+		$this->goalService->method('forTracks')->willReturn([3 => [self::goalRecord(3, '2026-10-05', null, 5)]]);
+		$track = $this->makeTrack(3);
+		$this->trackService->method('find')->willReturn($track);
+
+		$this->assertTrue($this->service->forUser($this->userId, self::TODAY, 3, false, false)[0]['goals'][0]['neededAtDayStart']);
+
+		// Archived today: its day stands still, so never needed
+		$track->setArchivedAt(self::TODAY);
+		$this->assertFalse($this->service->forUser($this->userId, self::TODAY, 3, false, false)[0]['goals'][0]['neededAtDayStart']);
+	}
+
+	public function testToSetsTheGoalsEndDay(): void {
+		$this->trackService->method('find')->willReturn($this->makeTrack(3));
+		$this->tickMapper->method('findValuesByUser')->willReturn([]);
+		$this->goalService->method('forTracks')->willReturn([3 => [self::goalRecord(3, '2026-09-07')]]);
+
+		$s = $this->service->forUser($this->userId, self::TODAY, 3, false, false, '', '2026-09-20')[0];
+
+		$this->assertSame(['from' => '2026-09-14', 'to' => '2026-09-20'], $s['goals'][0]['period']);
+		$this->assertSame(1, $s['goals'][0]['periodsEvaluated']);
 	}
 }

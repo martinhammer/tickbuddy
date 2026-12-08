@@ -2,9 +2,9 @@ import { computed, reactive } from 'vue'
 import { showError } from '@nextcloud/dialogs'
 import { useIsMobile } from '@nextcloud/vue/composables/useIsMobile'
 import { fetchPreferences, savePreference } from './api.ts'
-import type { EditableDays, JournalLayout, Preferences } from './types.ts'
+import type { EditableDays, GoalFilter, JournalLayout, Preferences } from './types.ts'
 
-// The toolbar choices (private tracks, Journal layout, Editable days), saved on
+// The toolbar choices (private tracks, goal filter, Journal layout, Editable days), saved on
 // the server with one value for desktop and one for mobile. Which one applies
 // follows the window width, as Nextcloud's own components do (under 1024px is
 // mobile), and switches live when the width crosses the line.
@@ -17,6 +17,8 @@ const STARTING: Preferences = {
 	showPrivateMobile: false,
 	editableDaysDesktop: 'allDays',
 	editableDaysMobile: 'activeDay',
+	goalFilterDesktop: 'all',
+	goalFilterMobile: 'all',
 }
 
 type Field = keyof Preferences
@@ -62,3 +64,4 @@ function choice<T extends Preferences[Field]>(desktop: Field, mobile: Field) {
 export const showPrivate = choice<boolean>('showPrivateDesktop', 'showPrivateMobile')
 export const journalLayout = choice<JournalLayout>('journalLayoutDesktop', 'journalLayoutMobile')
 export const editableDays = choice<EditableDays>('editableDaysDesktop', 'editableDaysMobile')
+export const goalFilter = choice<GoalFilter>('goalFilterDesktop', 'goalFilterMobile')

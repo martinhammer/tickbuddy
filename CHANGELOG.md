@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Goals: defined in Goal tab in the track's sidebar, and surfaced in Today, Journal, Analytics, Tracks, widget
+- Goals per day / week / month and per N days / weeks / months, with at leat / at most / exactly / between comparisons
+- API: `/api/goals`, `goal` on tracks, `goals` in stats (with `neededAtDayStart`), `firstDayOfWeek` in preferences (flag `goals`)
+
+### Changed
+- Analytics' Weeks chart starts weeks on your Nextcloud first day of the week, and labels them by their first date
+
+
 ## [3.2.1] - 2026-11-28
 
 ### Changed

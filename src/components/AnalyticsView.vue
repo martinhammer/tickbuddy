@@ -4,6 +4,7 @@ import { getFirstDay } from '@nextcloud/l10n'
 import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcButton from '@nextcloud/vue/components/NcButton'
+import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import type { ChartOptions } from 'chart.js'
 import { Line, PolarArea } from 'vue-chartjs'
 import {
@@ -20,11 +21,13 @@ import {
 	Tooltip,
 } from 'chart.js'
 import zoomPlugin from 'chartjs-plugin-zoom'
-import { fetchStats, fetchTicks, fetchTracks } from '../api.ts'
-import { fmtDate, isoWeek, parseDateStr, toDateStr, userLocale } from '../dates.ts'
+import { fetchGoals, fetchStats, fetchTicks, fetchTracks } from '../api.ts'
+import { fmtDate, fmtWeekLabel, parseDateStr, toDateStr, userLocale, weekStartOf } from '../dates.ts'
+import { goalRunLength, goalRunTooltip, goalSentence, metCardLabel, periodsMetSince, shortDate } from '../goals.ts'
+import { MDI_BULLSEYE_ARROW } from '../icons.ts'
 import { EMPTY_FILL, LEVEL_ALPHA, choiceLabel, fillFor, getPrimaryColor, hexToRgba, numberText, trackLevel, trackValueText } from '../heatmap.ts'
 import { loadPreferences, showPrivate } from '../preferences.ts'
-import type { Tick, Track, TrackStats } from '../types.ts'
+import type { Goal, Tick, Track, TrackStats } from '../types.ts'
 import { useToday } from '../useToday.ts'
 
 ChartJS.register(CategoryScale, LinearScale, RadialLinearScale, PointElement, LineElement, ArcElement, Filler, Legend, SubTitle, Tooltip, zoomPlugin)
@@ -215,15 +218,16 @@ const currentRunTooltip = computed(() => {
 // --- Stat card tooltips (custom, styled to match the heatmap tooltip) ---
 // Each stats row positions its own tooltip (the rows are the relative
 // containers), so the shared state records which row is currently showing one.
-type StatRow = 'summary' | 'streaks'
+type StatRow = 'summary' | 'streaks' | 'goals'
 const summaryRow = ref<HTMLElement | null>(null)
 const streaksRow = ref<HTMLElement | null>(null)
+const goalsRow = ref<HTMLElement | null>(null)
 const statTooltip = ref<{ visible: boolean; row: StatRow; x: number; y: number; lines: string[] }>({
 	visible: false, row: 'summary', x: 0, y: 0, lines: [],
 })
 
 function showStatTooltip(row: StatRow, lines: string | string[], event: PointerEvent) {
-	const wrap = row === 'summary' ? summaryRow.value : streaksRow.value
+	const wrap = row === 'summary' ? summaryRow.value : row === 'streaks' ? streaksRow.value : goalsRow.value
 	const text = (Array.isArray(lines) ? lines : [lines]).filter(Boolean)
 	if (!wrap || text.length === 0) return
 	const rect = wrap.getBoundingClientRect()
@@ -239,6 +243,31 @@ function showStatTooltip(row: StatRow, lines: string | string[], event: PointerE
 function hideStatTooltip() {
 	statTooltip.value.visible = false
 }
+
+// --- Goal cards ---
+// Shown while the track has a current goal (an archived track's too, as of its
+// archive day); the counts cover every version with the current period
+// The goal with every version, for where "Weeks met" counts from
+const trackGoal = ref<Goal | null>(null)
+const goalCards = computed(() => {
+	const track = allTracks.value.find(t => t.id === selectedTrack.value?.id)
+	const version = track?.goal
+	const goalStats = trackStats.value?.goals?.find(g => g.versionId === version?.id)
+	if (!track || !version || !goalStats) return null
+	const current = goalStats.current
+	const longest = goalStats.longestStreak
+	const versions = trackGoal.value?.id === version.goalId ? trackGoal.value.versions : [version]
+	return {
+		sentence: `${goalSentence(version, track)} · since ${shortDate(version.since)}`,
+		metLabel: metCardLabel(version.period),
+		met: `${goalStats.periodsMet} of ${goalStats.periodsEvaluated}`,
+		metTitle: `Since ${fmtDate(periodsMetSince(versions, version, localeFirstDay))}`,
+		current: current?.isStreak ? goalRunLength(current, version.period) : 0,
+		currentTitle: goalRunTooltip(goalStats, version.period),
+		longest: longest ? goalRunLength(longest, version.period) : 0,
+		longestTitle: longest ? formatStreakRange(longest.from, longest.to) : '',
+	}
+})
 
 // --- Summary card tooltip contents ---
 const totalTooltip = computed(() => {
@@ -568,12 +597,11 @@ const weekdayShortNames: string[] = (() => {
 	return names
 })()
 
+// Weeks start on the Nextcloud first day of the week, as goals' weeks do, and
+// are labelled by their first date
 const weeksChart = computed(() => buildTimeSeries(
-	(date) => isoWeek(date),
-	(key) => {
-		const [y, w] = key.split('-W')
-		return `${y} W${parseInt(w)}`
-	},
+	(date) => weekStartOf(date, localeFirstDay),
+	(key) => fmtWeekLabel(key, today.value),
 ))
 
 const monthsChart = computed(() => buildTimeSeries(
@@ -814,7 +842,11 @@ async function loadTicks(mode: 'show' | 'quiet' = 'show') {
 	try {
 		// The stats say where the track's history starts, so its ticks are read
 		// from there to today, one track only. No first tick: nothing to read.
-		const [entry] = await fetchStats(today.value, { trackId: track.id, includeRuns: true })
+		const hasGoal = allTracks.value.find(t => t.id === track.id)?.goal != null
+		const [[entry], goals] = await Promise.all([
+			fetchStats(today.value, { trackId: track.id, includeRuns: true }),
+			hasGoal ? fetchGoals(track.id) : Promise.resolve([] as Goal[]),
+		])
 		// The selection changed meanwhile: its own load has the last word.
 		if (seq !== loadSeq) return
 		const firstTick = entry?.firstTick ?? null
@@ -823,6 +855,7 @@ async function loadTicks(mode: 'show' | 'quiet' = 'show') {
 		// Together, so one track's tiles never sit beside another's charts
 		allTicks.value = ticks
 		trackStats.value = entry ?? null
+		trackGoal.value = goals[0] ?? null
 		loadError.value = null
 		loaded()
 	} catch {
@@ -972,6 +1005,62 @@ onMounted(start)
 						</div>
 					</div>
 					<div v-show="statTooltip.visible && statTooltip.row === 'streaks'"
+						:class="$style.heatmapTooltip"
+						:style="{ left: statTooltip.x + 'px', top: statTooltip.y + 'px' }">
+						<div v-for="line in statTooltip.lines" :key="line">
+							{{ line }}
+						</div>
+					</div>
+				</div>
+
+				<!-- Goal: a heading as the charts', the sentence, then the three cards -->
+				<template v-if="goalCards">
+					<h3 :class="$style.chartHeading">
+						Goal
+					</h3>
+					<p :class="[$style.chartHint, $style.goalHint]">
+						<NcIconSvgWrapper :path="MDI_BULLSEYE_ARROW"
+							:size="14"
+							inline
+							:class="$style.goalIcon" />
+						<span>{{ goalCards.sentence }}</span>
+					</p>
+				</template>
+				<div v-if="goalCards" ref="goalsRow" :class="$style.statsRow">
+					<div :class="$style.statCard"
+						@pointerenter="showStatTooltip('goals', goalCards.metTitle, $event)"
+						@pointermove="showStatTooltip('goals', goalCards.metTitle, $event)"
+						@pointerleave="hideStatTooltip">
+						<div :class="$style.statValue">
+							{{ goalCards.met }}
+						</div>
+						<div :class="$style.statLabel">
+							{{ goalCards.metLabel }}
+						</div>
+					</div>
+					<div :class="$style.statCard"
+						@pointerenter="showStatTooltip('goals', goalCards.currentTitle, $event)"
+						@pointermove="showStatTooltip('goals', goalCards.currentTitle, $event)"
+						@pointerleave="hideStatTooltip">
+						<div :class="$style.statValue">
+							{{ goalCards.current }}
+						</div>
+						<div :class="$style.statLabel">
+							Current goal streak
+						</div>
+					</div>
+					<div :class="$style.statCard"
+						@pointerenter="showStatTooltip('goals', goalCards.longestTitle, $event)"
+						@pointermove="showStatTooltip('goals', goalCards.longestTitle, $event)"
+						@pointerleave="hideStatTooltip">
+						<div :class="$style.statValue">
+							{{ goalCards.longest }}
+						</div>
+						<div :class="$style.statLabel">
+							Longest goal streak
+						</div>
+					</div>
+					<div v-show="statTooltip.visible && statTooltip.row === 'goals'"
 						:class="$style.heatmapTooltip"
 						:style="{ left: statTooltip.x + 'px', top: statTooltip.y + 'px' }">
 						<div v-for="line in statTooltip.lines" :key="line">
@@ -1162,6 +1251,21 @@ onMounted(start)
 
 .trackSelect {
 	max-width: 300px;
+}
+
+/* The goal's sentence under its heading: chartHint's size and colour, not italic */
+.chartHint.goalHint {
+	font-style: normal;
+}
+
+/* Centred on the capitals: their centre is about 0.35em above the baseline,
+   so the icon's bottom goes half its size below that (measured within 0.25px
+   in Chromium; text-bottom, the library's, is 3px low, middle 1px). Doubled
+   class plus the library's own pair, to outrank NcIconSvgWrapper's inline rule
+   (.icon-vue.icon-vue--inline with its scope attribute, 0,3,0) */
+.goalIcon.goalIcon:global(.icon-vue.icon-vue--inline) {
+	margin-inline-end: 4px;
+	vertical-align: calc(0.35em - 7px);
 }
 
 /* Under the picker, lined up with it */

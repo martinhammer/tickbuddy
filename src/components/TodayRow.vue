@@ -5,8 +5,9 @@ import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwit
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import { useIsMobile } from '@nextcloud/vue/composables/useIsMobile'
 import { fmtDate, userLocale } from '../dates.ts'
+import { goalLineParts } from '../goals.ts'
 import { choiceLabel, numberText, trackValueText } from '../heatmap.ts'
-import { MDI_MINUS, MDI_NOTE_TEXT_OUTLINE, MDI_PLUS } from '../icons.ts'
+import { MDI_BULLSEYE_ARROW, MDI_MINUS, MDI_NOTE_TEXT_OUTLINE, MDI_PLUS } from '../icons.ts'
 import { decimalsOf, formatNumber } from '../numberValue.ts'
 import { hashFor } from '../routes.ts'
 import { runText } from '../runText.ts'
@@ -35,6 +36,8 @@ const props = defineProps<{
 	/** Seven days, newest first: the last seven, or the day shown and the six after it */
 	squares: Square[]
 	stats: TrackStats | undefined
+	/** The real today, which the goal line, like the run, always shows */
+	today: string
 	/** The day's note, "" when there is none */
 	note: string
 	locked: boolean
@@ -65,6 +68,15 @@ const unitInField = computed(() => isMobile.value && isNumber && !!props.track.u
 const count = computed(() => props.value ?? 0)
 
 const analyticsLabel = `Show analytics for ${props.track.name}`
+
+// The goal line, for a track with a current goal: the sentence, the progress,
+// the state and the goal streak, as of today, from the server's stats
+const goalLine = computed(() => {
+	const version = props.track.goal
+	const goalStats = props.stats?.goals?.find(g => g.versionId === version?.id)
+	if (!version || !goalStats) return null
+	return goalLineParts(goalStats, version, props.track, props.today)
+})
 const fieldLabel = props.track.unit ? `${props.track.name}, ${props.track.unit}` : props.track.name
 
 function squareLabel(square: Square): string {
@@ -132,12 +144,36 @@ function openNote(): void {
 							role="img"
 							:aria-label="squareLabel(square)"
 							:title="squareLabel(square)"
-							:class="[$style.square, square.shown && $style.squareShown, square.shown && isOpen(square) && $style.squareOpen]"
+							:class="[
+								$style.square,
+								square.shown && $style.squareShown,
+								square.shown && isOpen(square) && $style.squareOpen,
+								square.shown && square.date === today && goalLine?.needed && $style.squareNeeded,
+							]"
 							:style="{ background: square.fill }" />
 					</span>
 					<span :class="$style.run" :title="analyticsLabel">{{ runText(stats) }}</span>
 				</a>
 			</div>
+
+			<!-- The goal line, under the squares and the run, above the note. Only
+				 "Needed today" is in the theme colour. -->
+			<p v-if="goalLine" :class="$style.goalLine">
+				<NcIconSvgWrapper :path="MDI_BULLSEYE_ARROW"
+					:size="14"
+					inline
+					:class="[$style.goalIcon, goalLine.needed && $style.goalNeeded]" />
+				<span>{{ goalLine.sentence }}</span>
+				<template v-if="goalLine.progress">
+					· <span>{{ goalLine.progress }}</span>
+				</template>
+				<template v-if="goalLine.state">
+					· <span :class="goalLine.needed && [$style.goalNeeded, $style.stateNeeded]">{{ goalLine.state }}</span>
+				</template>
+				<template v-if="goalLine.streak">
+					· <span>{{ goalLine.streak }}</span>
+				</template>
+			</p>
 
 			<!-- Line 2, only with a note or while one is being written: the note
 				 icon, then the note. A locked day shows the note read-only. -->
@@ -359,6 +395,12 @@ function openNote(): void {
 	outline-style: dashed;
 }
 
+/* Today, shown, while its goal is needed today: solid and in full colour,
+   open or not */
+.squareShown.squareNeeded {
+	outline: 1.5px solid var(--color-primary-element);
+}
+
 /* One neutral colour for a streak and a break alike */
 .squares {
 	flex: none;
@@ -521,5 +563,33 @@ function openNote(): void {
 .unsupported {
 	color: var(--color-text-maxcontrast);
 	white-space: nowrap;
+}
+
+/* The run text's size and colour; wraps on a phone */
+.goalLine {
+	margin: 0;
+	color: var(--color-text-maxcontrast);
+	font-size: 13px;
+	overflow-wrap: anywhere;
+}
+
+/* Centred on the capitals: their centre is about 0.35em above the baseline,
+   so the icon's bottom goes half its size below that (measured within 0.25px
+   in Chromium; text-bottom, the library's, is 3px low, middle 1px). Doubled
+   class plus the library's own pair, to outrank NcIconSvgWrapper's inline rule
+   (.icon-vue.icon-vue--inline with its scope attribute, 0,3,0) */
+.goalIcon.goalIcon:global(.icon-vue.icon-vue--inline) {
+	margin-inline-end: 4px;
+	vertical-align: calc(0.35em - 7px);
+}
+
+/* The only coloured state, as the widget's Streak number */
+.goalNeeded {
+	color: var(--color-primary-element);
+}
+
+/* "Needed today" itself is bold as well */
+.stateNeeded {
+	font-weight: bold;
 }
 </style>
