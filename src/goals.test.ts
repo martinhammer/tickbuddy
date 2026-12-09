@@ -35,6 +35,7 @@ import {
 	widgetGoalText,
 } from './goals.ts'
 import type { GoalFields, GoalPeriod, GoalStats, GoalVersion, Run, Track } from './types.ts'
+import goalTexts from '../tests/fixtures/goal-texts.json'
 
 // Weeks start on Monday unless a test says otherwise. 2026-11-30 is a Monday,
 // 2026-12-05 a Saturday. English (UK) throughout: dates as "30 Nov 2026".
@@ -587,5 +588,32 @@ describe('the form', () => {
 		// A missing type reads as the server's default; another type on the same unit is another period
 		expect(sameGoal(goal({ period: { type: 'fixed', unit: 'day', count: 3 } }), goal({ period: { unit: 'day', count: 3 } }), yesNo)).toBe(true)
 		expect(sameGoal(goal({ period: { type: 'rolling', unit: 'week', count: 1 } }), goal(), yesNo)).toBe(false)
+	})
+})
+
+// The shared fixture every client's tests read (tests/fixtures/goal-texts.json):
+// the web proves it here, so a change to a goal text changes it in the same commit.
+describe('the shared goal-text fixture', () => {
+	interface FixtureCase {
+		name: string
+		today: string
+		track: Pick<Track, 'type' | 'unit' | 'decimalPlaces' | 'options'>
+		version: GoalVersion
+		stats: GoalStats | null
+		expect: { sentence?: string, progress?: string, state?: string, streak?: string, line?: string, summary?: string }
+	}
+	const fixture = goalTexts as unknown as { cases: FixtureCase[] }
+
+	it.each(fixture.cases.map(c => [c.name, c] as const))('%s', (_, c) => {
+		const track: Track = { ...base, ...c.track }
+		const want = c.expect
+		if (want.sentence !== undefined) expect(goalSentence(c.version, track, L)).toBe(want.sentence)
+		if (c.stats === null) return
+		const parts = goalLineParts(c.stats, c.version, track, c.today, L)
+		if (want.progress !== undefined) expect(parts.progress).toBe(want.progress)
+		if (want.state !== undefined) expect(parts.state).toBe(want.state)
+		if (want.streak !== undefined) expect(parts.streak).toBe(want.streak)
+		if (want.line !== undefined) expect(goalLineText(parts)).toBe(want.line)
+		if (want.summary !== undefined) expect(goalSummary(c.stats, c.version, track, c.today, L)).toBe(want.summary)
 	})
 })

@@ -587,6 +587,8 @@ A goal keeps its id for life; each change is a **version** with its own dates. O
 - Read every field documented as nullable as nullable, and `remaining`, `daysLeft` and `period` as nullable too when the state is one your client doesn't know.
 - A version's `since` may be after today. The current version is the one with `until` `null` and `since` not after today; don't take the last version, or the one with `until` `null`, alone.
 
+**Wording.** Clients word goals themselves, in their own language, from the fields above: the server sends no text. The English texts every client must match are in `tests/fixtures/goal-texts.json`: the goal sentence, progress, state, goal streak, Today's goal line and the one-line summary, for given goals, stats and today. The web produces them (`src/goals.ts`); run your client's tests against the file, and translate from there.
+
 #### `GET /api/goals?trackId=n`
 Every goal with every version (oldest first); `trackId` missing or 0 is every track's, an archived track's included. `404 trackNotFound`.
 
