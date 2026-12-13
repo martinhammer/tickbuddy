@@ -435,10 +435,12 @@ export function progressText(stats: GoalStats, version: GoalFields, track: Track
  * The state in words, starting with a capital: "2 more by Sunday", "82 km more
  * by 31 Dec", "6 to 16 more by 28 Feb" (between, below its lower end), "2
  * under the limit", "Needed today" (the only "needed"), "Met this week",
- * "Can't be met this week", "On target" (exactly, at its value), "At the
- * limit", "1 over the limit", "No entries yet this week"; an average in
- * progress compared with the goal, "On target so far", "1.2 kg under so far",
- * "0.6 kg over so far".
+ * "Can't be met this week" ("4 km below target" on a Number goal, which can't
+ * be met only once its last day has a value), "On target" (exactly, at its
+ * value), "At the limit", "1 over the limit" ("0.4 kg over the limit"), "No
+ * entries yet this week"; a Number goal in progress (an average, or "at least"
+ * in total on a track allowing negative values) compared with the goal, "On
+ * target so far", "1.2 kg under so far", "0.6 kg over so far".
  *
  * @param stats the goal's entry in the stats
  * @param version the goal version
@@ -465,14 +467,20 @@ export function stateText(stats: GoalStats, version: GoalFields, track: Track, t
 		return 'Needed today'
 	case 'met':
 		return `Met ${span}`
-	case 'cantBeMet':
+	case 'cantBeMet': {
+		// A Number goal can't be met only once its last day has a value: the final shortfall is known
+		const lo = lowerEnd(version)
+		if (track.type === 'number' && lo !== null && stats.progress !== null) {
+			return `${amountText(fromMilliDiff(lo, stats.progress, track), track, locale)} below target`
+		}
 		return `Can't be met ${span}`
+	}
 	case 'atLimit':
 		return version.comparison === 'exactly' ? 'On target' : 'At the limit'
 	case 'overLimit': {
 		const hi = upperEnd(version) ?? 0
 		const over = stats.progress === null ? 0 : fromMilliDiff(stats.progress, hi, track)
-		return `${goalValueText(over, track, locale)} over the limit`
+		return `${amountText(over, track, locale)} over the limit`
 	}
 	case 'noEntries':
 		return `No entries yet ${span}`
@@ -484,7 +492,7 @@ export function stateText(stats: GoalStats, version: GoalFields, track: Track, t
 }
 
 /**
- * An average so far against the goal, on thousandths at the track's decimal
+ * A Number goal in progress so far against the goal, on thousandths at the track's decimal
  * places: "On target so far", "1.2 kg under so far" (below the value or the
  * lower end), "0.6 kg over so far" (above the value or the upper end).
  *
