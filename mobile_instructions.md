@@ -628,12 +628,16 @@ Each entry gains `goals`, one per goal:
 - `progress`: the measure so far: days counted, a Counter sum, a Number's sum or average (a decimal, the average rounded to the track's decimal places); `null` with `noEntries`.
 - `state`:
   - `onTrack` — `remaining` more to reach the lower end, or `remaining` left below the upper end;
-  - `neededToday` — counts: what's still needed equals the days left, today included and not yet counted; sums: the period's last day and not yet met;
-  - `met` — an `atLeast` goal reached (other comparisons settle only when the period ends);
-  - `cantBeMet` — counts only: more is needed than days are left (a sum never is);
-  - `atLimit`, `overLimit` — at or above the upper end (`atMost`, `exactly`, `between`);
-  - `noEntries`, `inProgress` — a Number average without, or with, entries so far.
-- `remaining`: as above, `null` for `met`, `atLimit`, `overLimit`, `noEntries`, `inProgress`. `daysLeft`: the period's days from the end day on, the end day included unless it already counts.
+  - `neededToday` — counts: what's still needed equals the days left, today included and still open; totals: the period's last day, still open, and not yet met;
+  - `met` — the period is sure to be met, whatever is still entered on its open days, for any comparison. An edit to an earlier day can still change it;
+  - `cantBeMet` — sure to end below the lower end: a count that can't reach it in the days left, or a Number total or average whose last day has a value (worded "4 km below target" on a Number goal). A Counter, or a Number total with a day still open, never is;
+  - `atLimit` — at the upper end (for `exactly`, at its value) with days still open, so another entry would take it over;
+  - `overLimit` — above the upper end: sure to stay there on counts, Counters and Number totals without negative values, and on a Number total or average whose last day has a value; on a Number total allowing negative values with days open, as it stands now;
+  - `noEntries` — a Number average without entries so far;
+  - `inProgress` — a Number average with entries and days still open; also an `atLeast` Number total on a track allowing negative values, at or above its goal with days still open (a later negative value can still take it under).
+
+  A goal can be `met` before its period ends, whatever its comparison, once nothing still to be entered in the period can change the result. **Open days:** days before the end day are closed and count as they stand. The end day is open until it has an entry (a Yes/No tick, **any** Choice option, any Number value), and always on a Counter; every later day in the period is open. With no open day left, a Number period is settled.
+- `remaining`: as above; `lo − progress` for `cantBeMet` on counts and totals; `null` for `met`, `atLimit`, `overLimit`, `noEntries`, `inProgress` and an average's `cantBeMet`. `daysLeft`: the open days, from the end day to the period's last, the end day left out once it has an entry (a Yes/No tick, any Choice option, any Number value), always included on a Counter.
 - `neededAtDayStart`: whether the goal needed a tick today **as the day began**: the `neededToday` rule with today's own entry left out, so a tick today never changes it (a daily goal ticked this morning reads `met` and `neededAtDayStart: true`). Never for an average or `atMost`. `false` with no current version, when the end day isn't today (`to` before today), and on an archived track. For a "needed today" list that holds still while the user ticks; show the state from `state`.
 - `current`: the current **goal streak** (`isStreak: true`) or **goal break**, `length` in **periods** (multiply by `period.count` to show days, weeks or months: 4 blocks of 3 days is a "12-day goal streak"), `null` before the first result. A finished period is met or missed; a Number average without entries has no result and is skipped. The open period never ends a goal streak, and joins it once `met`. A goal streak carries on across versions with the same period (type, unit and count, a 1-day goal alike whichever its type), and starts afresh when the period changes or a whole day, week or month (the period's unit, whatever its count) had no goal: a 3-month goal ended on 3 Dec and set again on 18 Feb starts afresh (January had none), set again on 10 Dec it carries on.
 - `longestStreak`, `periodsMet`, `periodsEvaluated`: over every version with the current version's period (as above); finished periods only for the counts.

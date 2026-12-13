@@ -125,13 +125,14 @@ class StatsService {
 		}
 		$type = $track->getType();
 		$decimalPlaces = $type === 'number' ? ($track->getDecimalPlaces() ?? TrackService::DEFAULT_DECIMAL_PLACES) : null;
+		$allowNegative = $type === 'number' && $track->getAllowNegative() === 1;
 		$entries = [];
 		foreach ($records as $record) {
 			if ($record->versions === []) {
 				continue;
 			}
 			$entries[] = ['goalId' => $record->goal->getId()]
-				+ GoalEvaluator::evaluate($values, $record->toEvaluator(), $end, $weekStart, $type, $decimalPlaces, $today);
+				+ GoalEvaluator::evaluate($values, $record->toEvaluator(), $end, $weekStart, $type, $decimalPlaces, $allowNegative, $today);
 		}
 		return $entries;
 	}

@@ -59,8 +59,8 @@ final class GoalEvaluatorTest extends TestCase {
 	 * @param array<string, int> $values
 	 * @param list<array<string, mixed>> $versions
 	 */
-	private static function evaluate(array $values, array $versions, string $end, string $type = 'boolean', int $weekStart = self::MONDAY, ?int $decimalPlaces = null, ?string $today = null): array {
-		return GoalEvaluator::evaluate($values, array_map(fn ($v) => self::version($v), $versions), $end, $weekStart, $type, $decimalPlaces, $today);
+	private static function evaluate(array $values, array $versions, string $end, string $type = 'boolean', int $weekStart = self::MONDAY, ?int $decimalPlaces = null, ?string $today = null, bool $allowNegative = false): array {
+		return GoalEvaluator::evaluate($values, array_map(fn ($v) => self::version($v), $versions), $end, $weekStart, $type, $decimalPlaces, $allowNegative, $today);
 	}
 
 	private static function goalRun(bool $isStreak, int $length, string $from, string $to): array {
@@ -168,7 +168,8 @@ final class GoalEvaluatorTest extends TestCase {
 
 		$this->assertSame(18, $g['progress']);
 		$this->assertSame(82, $g['remaining']);
-		$this->assertSame(29, $g['daysLeft']);
+		$this->assertSame(28, $g['daysLeft']); // today has a value, so it isn't open
+		$this->assertSame(29, self::evaluate(['2026-12-01' => 10500], [$v], '2026-12-03', 'number', self::MONDAY, 1)['daysLeft']);
 		$this->assertSame('onTrack', $g['state']);
 	}
 
@@ -501,7 +502,8 @@ final class GoalEvaluatorTest extends TestCase {
 	public function testAChoiceTickOfAnotherOptionDoesntCount(): void {
 		$v = [['value' => 1, 'unit' => 'day', 'options' => [3], 'since' => '2026-12-01']];
 		$other = self::evaluate(['2026-12-05' => 1], $v, '2026-12-05', 'choice', today: '2026-12-05');
-		$this->assertSame('neededToday', $other['state']);
+		$this->assertSame('cantBeMet', $other['state']); // any option settles the day
+		$this->assertSame(0, $other['daysLeft']);
 		$this->assertTrue($other['neededAtDayStart']);
 		$chosen = self::evaluate(['2026-12-05' => 3], $v, '2026-12-05', 'choice', today: '2026-12-05');
 		$this->assertSame('met', $chosen['state']);
@@ -850,5 +852,163 @@ final class GoalEvaluatorTest extends TestCase {
 
 		$this->assertSame(2147483647 * count($days), $g['progress']);
 		$this->assertSame('met', $g['state']);
+	}
+
+	// --- Met when certain (spec 13 Dec 2026): the week of Monday 7 Dec to Sunday 13 Dec ---
+
+	/**
+	 * @param list<string> $ticked
+	 * @param array<string, mixed> $version
+	 * @return array{0: string, 1: int|float|null, 2: ?int}
+	 */
+	private static function stateOf(array $ticked, array $version, string $end): array {
+		$g = self::evaluate(self::ticks($ticked), [$version + ['since' => '2026-12-07']], $end);
+		return [$g['state'], $g['remaining'], $g['daysLeft']];
+	}
+
+	public function testExactlyIsMetWithNoOpenDayLeft(): void {
+		$week = self::range('2026-12-07', '2026-12-13');
+		$v = ['comparison' => 'exactly', 'value' => 7];
+		$this->assertSame(['met', null, 0], self::stateOf($week, $v, '2026-12-13'));
+		$this->assertSame(['neededToday', 1, 1], self::stateOf(array_slice($week, 0, 6), $v, '2026-12-13'));
+		// Wednesday at 3 of exactly 3: four days still open
+		$this->assertSame(['atLimit', null, 4], self::stateOf(array_slice($week, 0, 3), ['comparison' => 'exactly', 'value' => 3], '2026-12-09'));
+	}
+
+	public function testAtMostIsMetOnceTheOpenDaysCantTakeItOver(): void {
+		$v = ['comparison' => 'atMost', 'value' => 3];
+		$this->assertSame(['met', null, 1], self::stateOf(['2026-12-07', '2026-12-08'], $v, '2026-12-13'));
+		$this->assertSame(['onTrack', 1, 2], self::stateOf(['2026-12-07', '2026-12-08'], $v, '2026-12-12'));
+		$this->assertSame(['met', null, 0], self::stateOf(['2026-12-07', '2026-12-08', '2026-12-13'], $v, '2026-12-13'));
+
+		// At most 6, Tuesday with nothing ticked: met; an edit to Monday takes it back out
+		$six = ['comparison' => 'atMost', 'value' => 6];
+		$this->assertSame(['met', null, 6], self::stateOf([], $six, '2026-12-08'));
+		$this->assertSame(['onTrack', 5, 6], self::stateOf(['2026-12-07'], $six, '2026-12-08'));
+
+		// At most 0 with today open: today could still add
+		$this->assertSame(['atLimit', null, 1], self::stateOf([], ['comparison' => 'atMost', 'value' => 0], '2026-12-13'));
+	}
+
+	public function testBetweenIsMetWithinBothEndsWhateverTheOpenDaysBring(): void {
+		$ticked = ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-12'];
+		$this->assertSame(['met', null, 1], self::stateOf($ticked, ['comparison' => 'between', 'value' => 3, 'value2' => 5], '2026-12-12'));
+	}
+
+	public function testAnyChoiceOptionSettlesTheDay(): void {
+		// At most 2 "Bad" (place 1) per week; Sunday "Good" (place 2)
+		$bad = ['comparison' => 'atMost', 'value' => 2, 'options' => [1], 'since' => '2026-12-07'];
+		$g = self::evaluate(['2026-12-07' => 1, '2026-12-08' => 1, '2026-12-13' => 2], [$bad], '2026-12-13', 'choice');
+		$this->assertSame(['met', 0], [$g['state'], $g['daysLeft']]);
+
+		// At least 5 "Great" (place 3) per week; Friday "OK": Saturday and Sunday can bring it to 4 at most
+		$great = ['value' => 5, 'options' => [3], 'since' => '2026-12-07'];
+		$g = self::evaluate(['2026-12-07' => 3, '2026-12-08' => 3, '2026-12-11' => 2], [$great], '2026-12-11', 'choice');
+		$this->assertSame(['cantBeMet', 3, 2], [$g['state'], $g['remaining'], $g['daysLeft']]);
+	}
+
+	public function testACounterDayIsAlwaysOpen(): void {
+		$v = ['comparison' => 'atMost', 'value' => 15, 'since' => '2026-12-07'];
+		$g = self::evaluate(['2026-12-07' => 10, '2026-12-13' => 3], [$v], '2026-12-13', 'counter');
+		$this->assertSame(['onTrack', 2, 1], [$g['state'], $g['remaining'], $g['daysLeft']]);
+
+		$exactly = ['comparison' => 'exactly', 'value' => 8, 'unit' => 'day', 'since' => '2026-12-07'];
+		$this->assertSame('atLimit', self::evaluate(['2026-12-13' => 8], [$exactly], '2026-12-13', 'counter')['state']);
+	}
+
+	public function testANumberTotalIsSettledOnceItsLastDayHasAValue(): void {
+		$month = ['aggregate' => 'sum', 'unit' => 'month', 'since' => '2026-12-01'];
+		$atLeast = ['value' => 100000] + $month;
+
+		// 20 Dec: open days left out today once it has a value
+		$g = self::evaluate(['2026-12-01' => 40000, '2026-12-20' => 20000], [$atLeast], '2026-12-20', 'number', self::MONDAY, 0);
+		$this->assertSame(['onTrack', 11], [$g['state'], $g['daysLeft']]);
+		$g = self::evaluate(['2026-12-01' => 60000], [$atLeast], '2026-12-20', 'number', self::MONDAY, 0);
+		$this->assertSame(12, $g['daysLeft']);
+		$g = self::evaluate(['2026-12-01' => 104000], [$atLeast], '2026-12-20', 'number', self::MONDAY, 0);
+		$this->assertSame('met', $g['state']);
+
+		// 31 Dec at 96 of 100: can't be met once the value is in, needed until then
+		$settled = self::evaluate(['2026-12-01' => 90000, '2026-12-31' => 6000], [$atLeast], '2026-12-31', 'number', self::MONDAY, 0, '2026-12-31');
+		$this->assertSame(['cantBeMet', 96, 4, 0], [$settled['state'], $settled['progress'], $settled['remaining'], $settled['daysLeft']]);
+		$this->assertTrue($settled['neededAtDayStart']);
+		$open = self::evaluate(['2026-12-01' => 96000], [$atLeast], '2026-12-31', 'number', self::MONDAY, 0, '2026-12-31');
+		$this->assertSame(['neededToday', 4, 1], [$open['state'], $open['remaining'], $open['daysLeft']]);
+		$this->assertTrue($open['neededAtDayStart']);
+
+		// At most 50 km per week: met on Sunday with a value, on track without
+		$atMost = ['comparison' => 'atMost', 'value' => 50000, 'aggregate' => 'sum', 'since' => '2026-12-07'];
+		$g = self::evaluate(['2026-12-07' => 30000, '2026-12-13' => 12000], [$atMost], '2026-12-13', 'number', self::MONDAY, 0);
+		$this->assertSame('met', $g['state']);
+		$g = self::evaluate(['2026-12-07' => 42000], [$atMost], '2026-12-13', 'number', self::MONDAY, 0);
+		$this->assertSame(['onTrack', 8], [$g['state'], $g['remaining']]);
+
+		// At most 0 on its last day with a 0: settled, so met
+		$zero = ['comparison' => 'atMost', 'value' => 0, 'aggregate' => 'sum', 'since' => '2026-12-07'];
+		$this->assertSame('met', self::evaluate(['2026-12-13' => 0], [$zero], '2026-12-13', 'number', self::MONDAY, 0)['state']);
+		$this->assertSame('atLimit', self::evaluate([], [$zero], '2026-12-13', 'number', self::MONDAY, 0)['state']);
+	}
+
+	public function testAnAtLeastTotalAllowingNegativeValuesIsntMetWhileADayIsOpen(): void {
+		$v = ['value' => 10000, 'aggregate' => 'sum', 'unit' => 'month', 'since' => '2026-12-01'];
+		$values = ['2026-12-01' => 18000];
+
+		$negative = self::evaluate($values, [$v], '2026-12-20', 'number', self::MONDAY, 1, null, true);
+		$this->assertSame(['inProgress', 18, null], [$negative['state'], $negative['progress'], $negative['remaining']]);
+		// The setting as the track has it now decides, whatever the stored values
+		$this->assertSame('met', self::evaluate($values, [$v], '2026-12-20', 'number', self::MONDAY, 1)['state']);
+		// Settled on the last day
+		$last = self::evaluate($values + ['2026-12-31' => 0], [$v], '2026-12-31', 'number', self::MONDAY, 1, null, true);
+		$this->assertSame('met', $last['state']);
+	}
+
+	public function testANumberAverageIsSettledOnceItsLastDayHasAValue(): void {
+		$between = ['comparison' => 'between', 'value' => 70000, 'value2' => 72000, 'aggregate' => 'average', 'since' => '2026-12-07'];
+		$at = fn (array $values, array $v = []): array => self::evaluate($values, [$v + $between], '2026-12-13', 'number', self::MONDAY, 1);
+
+		$met = $at(['2026-12-07' => 71000, '2026-12-13' => 71400]);
+		$this->assertSame(['met', 71.2, 0], [$met['state'], $met['progress'], $met['daysLeft']]);
+		$this->assertSame('inProgress', $at(['2026-12-07' => 71200])['state']);
+		$over = $at(['2026-12-07' => 72000, '2026-12-13' => 72800]);
+		$this->assertSame(['overLimit', 72.4, null], [$over['state'], $over['progress'], $over['remaining']]);
+
+		$atLeast = ['comparison' => 'atLeast', 'value' => 7000, 'value2' => null];
+		$below = $at(['2026-12-07' => 6500, '2026-12-13' => 7100], $atLeast);
+		$this->assertSame(['cantBeMet', 6.8, null], [$below['state'], $below['progress'], $below['remaining']]);
+	}
+
+	public function testADailyNumberGoalIsMetOnceTodaysValueIsIn(): void {
+		$v = ['value' => 7000, 'aggregate' => 'average', 'unit' => 'day', 'since' => '2026-12-07'];
+		$this->assertSame('met', self::evaluate(['2026-12-13' => 7500], [$v], '2026-12-13', 'number', self::MONDAY, 1)['state']);
+		$this->assertSame('cantBeMet', self::evaluate(['2026-12-13' => 6500], [$v], '2026-12-13', 'number', self::MONDAY, 1)['state']);
+		$this->assertSame('noEntries', self::evaluate([], [$v], '2026-12-13', 'number', self::MONDAY, 1)['state']);
+	}
+
+	public function testASettledAverageComparesExactlyNotAsShown(): void {
+		// 72.000333… is shown as 72.000 at 3 decimals, and is still over 72
+		$v = ['comparison' => 'between', 'value' => 70000, 'value2' => 72000, 'aggregate' => 'average', 'since' => '2026-12-07'];
+		$g = self::evaluate(['2026-12-07' => 72000, '2026-12-12' => 72000, '2026-12-13' => 72001], [$v], '2026-12-13', 'number', self::MONDAY, 3);
+		$this->assertSame('overLimit', $g['state']);
+		$this->assertEquals(72, $g['progress']);
+	}
+
+	public function testAnUpperLimitMetEarlyJoinsTheGoalStreak(): void {
+		// Two empty weeks met "at most 3", then 2 of 3 on Sunday
+		$v = ['comparison' => 'atMost', 'value' => 3, 'since' => '2026-11-23'];
+		$g = self::evaluate(self::ticks(['2026-12-07', '2026-12-08']), [$v], '2026-12-13');
+		$this->assertSame('met', $g['state']);
+		$this->assertSame(self::goalRun(true, 3, '2026-11-23', '2026-12-13'), $g['current']);
+		$this->assertSame(2, $g['periodsMet']); // finished periods only
+
+		// At least 3, met on Saturday: as before
+		$atLeast = self::evaluate(self::ticks(['2026-11-23', '2026-11-24', '2026-11-25', '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-07', '2026-12-08', '2026-12-12']), [['since' => '2026-11-23']], '2026-12-12');
+		$this->assertSame('met', $atLeast['state']);
+		$this->assertSame(3, $atLeast['current']['length'] ?? null);
+	}
+
+	public function testDaysAfterAnArchiveDayStayOpen(): void {
+		// Archived on Saturday with Saturday ticked, 3 of at most 3: Sunday still counts as open
+		$g = self::evaluate(self::ticks(['2026-12-07', '2026-12-08', '2026-12-12']), [['comparison' => 'atMost', 'value' => 3, 'since' => '2026-12-07']], '2026-12-12');
+		$this->assertSame(['atLimit', 1], [$g['state'], $g['daysLeft']]);
 	}
 }

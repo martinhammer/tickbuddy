@@ -244,7 +244,16 @@ describe('Today\'s goal line', () => {
 		[stats({ state: 'atLimit', progress: 15, remaining: null }), goal({ comparison: 'atMost', value: 15 }), counter, 'At the limit'],
 		[stats({ state: 'atLimit', progress: 4, remaining: null }), goal({ comparison: 'between', value: 2, value2: 4 }), counter, 'At the limit'],
 		[stats({ state: 'overLimit', progress: 16, remaining: null }), goal({ comparison: 'atMost', value: 15 }), counter, '1 over the limit'],
-		[stats({ state: 'overLimit', progress: 15.1, remaining: null }), goal({ comparison: 'atMost', value: 15, aggregate: 'sum' }), kg, '0.1 over the limit'],
+		[stats({ state: 'overLimit', progress: 15.1, remaining: null }), goal({ comparison: 'atMost', value: 15, aggregate: 'sum' }), kg, '0.1 kg over the limit'],
+		// Settled Number goals: the shortfall or the excess, with the unit; a count stays generic
+		[stats({ state: 'overLimit', progress: 72.4, remaining: null }), goal({ comparison: 'between', value: 70, value2: 72, aggregate: 'average' }), kg, '0.4 kg over the limit'],
+		[stats({ state: 'cantBeMet', progress: 96, remaining: 4 }), goal({ value: 100, aggregate: 'sum' }), km, '4 km below target'],
+		[stats({ state: 'cantBeMet', progress: 6.8, remaining: null }), goal({ value: 7, aggregate: 'average' }), kg, '0.2 kg below target'],
+		[stats({ state: 'cantBeMet', progress: 68.8, remaining: null }), goal({ comparison: 'between', value: 70, value2: 72, aggregate: 'average' }), kg, '1.2 kg below target'],
+		[stats({ state: 'cantBeMet', progress: 2, remaining: 3 }), goal({ value: 5 }), yesNo, "Can't be met this week"],
+		[stats({ state: 'met', progress: 2 }), goal({ comparison: 'atMost', value: 3 }), yesNo, 'Met this week'],
+		// "At least" in total on a track allowing negative values, at or above its goal while days are open
+		[stats({ state: 'inProgress', progress: 18, remaining: null }), goal({ value: 10, aggregate: 'sum' }), km, 'On target so far'],
 		[stats({ state: 'noEntries', progress: null }), goal({ aggregate: 'average' }), kg, 'No entries yet this week'],
 		// An average in progress, against each comparison, on the track's decimals
 		[stats({ state: 'inProgress', progress: 72 }), goal({ value: 72, aggregate: 'average' }), kg, 'On target so far'],

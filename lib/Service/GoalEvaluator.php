@@ -35,6 +35,8 @@ use OCA\Tickbuddy\ResponseDefinitions;
  *   runs of met or missed results within a stretch, skipping periods without
  *   a result. The open period adds to the current goal streak (or starts one)
  *   once it is met; otherwise it changes nothing.
+ * - The open period is `met` once its result holds whatever its open days
+ *   bring, for any comparison ({@see openState}).
  * - Longest goal streak and periods met cover every version with the period
  *   of the version of the open period (else the last one), as {@see samePeriod} compares them.
  *
@@ -102,10 +104,11 @@ final class GoalEvaluator {
 	 * @param int $weekStart The user's first day of the week, 0 (Sunday) to 6
 	 * @param string $trackType boolean, counter, number or choice
 	 * @param ?int $decimalPlaces A Number's decimal places, to round an average
+	 * @param bool $allowNegative Whether a Number track allows negative values now (its setting, not its stored values)
 	 * @param ?string $today The real today, YYYY-MM-DD, when E is it and the track isn't archived; null otherwise, so `neededAtDayStart` is false
 	 * @return GoalEvaluation
 	 */
-	public static function evaluate(array $values, array $versions, string $end, int $weekStart, string $trackType, ?int $decimalPlaces, ?string $today = null): array {
+	public static function evaluate(array $values, array $versions, string $end, int $weekStart, string $trackType, ?int $decimalPlaces, bool $allowNegative, ?string $today = null): array {
 		$endDay = self::day($end);
 		/** @var array<int, int> $byDay */
 		$byDay = [];
@@ -166,7 +169,7 @@ final class GoalEvaluator {
 		$openMet = false;
 		if ($open !== null && $openIndex !== null) {
 			$version = $versions[$openIndex];
-			$state = self::openState($version, $trackType, $byDay, $open['start'], $open['last'], $endDay, $decimalPlaces);
+			$state = self::openState($version, $trackType, $byDay, $open['start'], $open['last'], $endDay, $decimalPlaces, $allowNegative);
 			$openMet = $state['state'] === self::STATE_MET;
 			$entry = [
 				'versionId' => $version['id'],
@@ -439,32 +442,30 @@ final class GoalEvaluator {
 	}
 
 	/**
-	 * The open period's state as of E.
+	 * The open period's state as of E. **Met when certain:** the state is
+	 * `met` exactly when the result holds whatever the open days bring, for
+	 * any comparison (spec tickbuddy-goals-met-when-certain §5.4). Clients rely
+	 * on it: they show `met` as the period's result (Tickdroid's ring among
+	 * them), so keep it agreeing with {@see result}.
+	 *
+	 * Days before E are closed. E is open until it has an entry (a Yes/No
+	 * tick, any Choice option, any Number value), except on a Counter, where
+	 * any amount can still be added; every day after E is open. `daysLeft`
+	 * counts the open days. An open Yes/No or Choice day adds 0 or 1, a
+	 * Counter day 0 or more, a Number day any value (below 0 only while the
+	 * track allows negative values), and a Number day's value replaces the
+	 * last. With no open day left, a Number period is settled.
 	 *
 	 * @param GoalVersionData $version
 	 * @param array<int, int> $byDay Days on or before E only
+	 * @param bool $allowNegative Whether the Number track allows negative values now
 	 * @return array{state: string, progress: ?int, remaining: ?int, daysLeft: int}
 	 */
-	private static function openState(array $version, string $type, array $byDay, int $start, int $last, int $endDay, ?int $decimalPlaces): array {
+	private static function openState(array $version, string $type, array $byDay, int $start, int $last, int $endDay, ?int $decimalPlaces, bool $allowNegative): array {
 		[$p, $entries] = self::measure($version, $type, $byDay, $start, $endDay);
-		$daysLeft = $last - $endDay + 1;
-
-		if ($type === 'number' && $version['aggregate'] === 'average') {
-			if ($entries === 0) {
-				return ['state' => self::STATE_NO_ENTRIES, 'progress' => null, 'remaining' => null, 'daysLeft' => $daysLeft];
-			}
-			return ['state' => self::STATE_IN_PROGRESS, 'progress' => self::roundedAverage($p, $entries, $decimalPlaces ?? TrackService::DEFAULT_DECIMAL_PLACES), 'remaining' => null, 'daysLeft' => $daysLeft];
-		}
-
-		$isCount = $type === 'boolean' || $type === 'choice';
-		if ($isCount) {
-			$todayCounts = isset($byDay[$endDay]) && ($type === 'boolean' || in_array($byDay[$endDay], $version['options'] ?? [], true));
-			if ($todayCounts) {
-				$daysLeft--;
-			}
-		} else {
-			$todayCounts = false;
-		}
+		$endOpen = $type === 'counter' || !isset($byDay[$endDay]);
+		$daysLeft = $last - $endDay + ($endOpen ? 1 : 0);
+		$settled = $daysLeft === 0;
 
 		$comparison = $version['comparison'];
 		$lo = $comparison === 'atMost' ? null : $version['value'];
@@ -474,7 +475,40 @@ final class GoalEvaluator {
 			default => null,
 		};
 
+		if ($type === 'number' && $version['aggregate'] === 'average') {
+			if ($entries === 0) {
+				return ['state' => self::STATE_NO_ENTRIES, 'progress' => null, 'remaining' => null, 'daysLeft' => $daysLeft];
+			}
+			$average = self::roundedAverage($p, $entries, $decimalPlaces ?? TrackService::DEFAULT_DECIMAL_PLACES);
+			$state = self::STATE_IN_PROGRESS;
+			if ($settled) {
+				// Compared exactly, as the finished period's result is: never on the rounded average
+				$state = match (true) {
+					self::result($version, $type, $p, $entries) === true => self::STATE_MET,
+					$lo !== null && $p < $lo * $entries => self::STATE_CANT_BE_MET,
+					default => self::STATE_OVER_LIMIT,
+				};
+			}
+			return ['state' => $state, 'progress' => $average, 'remaining' => null, 'daysLeft' => $daysLeft];
+		}
+
+		// The lowest and highest the measure can still end at; null is unbounded
+		$isCount = $type === 'boolean' || $type === 'choice';
+		if ($isCount) {
+			[$min, $max] = [$p, $p + $daysLeft];
+		} elseif ($settled) {
+			[$min, $max] = [$p, $p];
+		} else {
+			[$min, $max] = [$type === 'number' && $allowNegative ? null : $p, null];
+		}
+
 		$state = static fn (string $state, ?int $remaining): array => ['state' => $state, 'progress' => $p, 'remaining' => $remaining, 'daysLeft' => $daysLeft];
+
+		$lowerHolds = $lo === null || ($min !== null && $min >= $lo);
+		$upperHolds = $hi === null || ($max !== null && $max <= $hi);
+		if ($lowerHolds && $upperHolds) {
+			return $state(self::STATE_MET, null);
+		}
 
 		if ($lo !== null && $p < $lo) {
 			$needed = $lo - $p;
@@ -482,16 +516,20 @@ final class GoalEvaluator {
 				if ($needed > $daysLeft) {
 					return $state(self::STATE_CANT_BE_MET, $needed);
 				}
-				if ($needed === $daysLeft && !$todayCounts) {
+				if ($needed === $daysLeft && $endOpen) {
 					return $state(self::STATE_NEEDED_TODAY, $needed);
 				}
 				return $state(self::STATE_ON_TRACK, $needed);
 			}
-			// A sum can take any amount in a day: needed on the last day only, never can't be met
+			if ($settled) {
+				return $state(self::STATE_CANT_BE_MET, $needed);
+			}
+			// A total can take any amount in a day: needed on the last day only, never can't be met while it is open
 			return $state($endDay === $last ? self::STATE_NEEDED_TODAY : self::STATE_ON_TRACK, $needed);
 		}
 		if ($hi === null) {
-			return $state(self::STATE_MET, null);
+			// At or above "at least" on a Number total that a later negative value can still take under
+			return $state(self::STATE_IN_PROGRESS, null);
 		}
 		if ($p < $hi) {
 			return $state(self::STATE_ON_TRACK, $hi - $p);
