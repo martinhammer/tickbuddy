@@ -63,12 +63,6 @@ PHP backend (AppFramework: Entity → Mapper → Service → Controller; OCS rou
 2. **Dashboard widget** (`src/dashboard.ts` → `dashboardApp.ts` →
    `DashboardWidget.vue`), read-only, registered by `lib/Dashboard/WeekWidget.php`.
 
-**Personal settings** → Tickbuddy is a plain PHP template
-(`templates/settings/personal.php`, rendered by `PersonalSettings`, no script): one
-line and an "Open Tracks" button to `/apps/tickbuddy/#tracks`. Still registered in
-`appinfo/info.xml` (`<settings>`) so old bookmarks find the link; removing it is a
-later release.
-
 ## Commands
 
 The Makefile is the shared one (nextcloud `app-project-files` skill): `make dev`,
