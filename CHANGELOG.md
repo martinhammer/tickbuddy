@@ -12,6 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Number track goals with period of 1 day can now have "In total" aggregate; a day without an entry counts as 0
 - API: `period.type` `untilMet`, the goal states `overdue` and `reachedLate` (flag `goalsUntilMet`); `aggregate` `sum` on 1-day Number goals
 
+### Fixed
+- Cosmetic fix for goal sentence date format in US English locale
+
 ### Notes and known issues
 - Goals goal with the new period start rule are shown as read-only in Tickdroid, Tickcli and TickLLMe until they are updated to versions which support the new feature
 - Saving a Number track goal with period of 1 day and "In total" aggregate in Tickdroid 1.7.0 or TickLLMe 0.3 may change the aggregate to "On average"; in Tickdroid also when nothing was changed on the form

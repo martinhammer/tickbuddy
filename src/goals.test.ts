@@ -780,24 +780,29 @@ describe('a Number goal per day', () => {
 describe('the shared goal-text fixture', () => {
 	interface FixtureCase {
 		name: string
+		/** en-GB when missing */
+		locale?: string
 		today: string
 		track: Pick<Track, 'type' | 'unit' | 'decimalPlaces' | 'options'>
 		version: GoalVersion
 		stats: GoalStats | null
-		expect: { sentence?: string, progress?: string, state?: string, streak?: string, line?: string, summary?: string }
+		expect: { sentence?: string, progress?: string, state?: string, streak?: string, line?: string, summary?: string, thisPeriod?: string, dates?: string }
 	}
 	const fixture = goalTexts as unknown as { cases: FixtureCase[] }
 
 	it.each(fixture.cases.map(c => [c.name, c] as const))('%s', (_, c) => {
 		const track: Track = { ...base, ...c.track }
 		const want = c.expect
-		if (want.sentence !== undefined) expect(goalSentence(c.version, track, L)).toBe(want.sentence)
+		const locale = c.locale ?? L
+		if (want.sentence !== undefined) expect(goalSentence(c.version, track, locale)).toBe(want.sentence)
+		if (want.dates !== undefined) expect(versionDatesText(c.version, locale)).toBe(want.dates)
 		if (c.stats === null) return
-		const parts = goalLineParts(c.stats, c.version, track, c.today, L)
+		if (want.thisPeriod !== undefined) expect(thisPeriodText(c.version.period, c.stats.period, c.today, locale)).toBe(want.thisPeriod)
+		const parts = goalLineParts(c.stats, c.version, track, c.today, locale)
 		if (want.progress !== undefined) expect(parts.progress).toBe(want.progress)
 		if (want.state !== undefined) expect(parts.state).toBe(want.state)
 		if (want.streak !== undefined) expect(parts.streak).toBe(want.streak)
 		if (want.line !== undefined) expect(goalLineText(parts)).toBe(want.line)
-		if (want.summary !== undefined) expect(goalSummary(c.stats, c.version, track, c.today, L)).toBe(want.summary)
+		if (want.summary !== undefined) expect(goalSummary(c.stats, c.version, track, c.today, locale)).toBe(want.summary)
 	})
 })

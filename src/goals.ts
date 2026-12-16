@@ -105,8 +105,28 @@ export function untilMetExpectedEnd(start: string, period: GoalPeriod): string {
 	return startsOnMonthEnd || sameDay > targetLast ? targetLast : addDays(sameDay, -1)
 }
 
+/**
+ * A date as the locale writes it, without the comma right after the weekday:
+ * "Wed 16 Dec 2026", "Wed Dec 16, 2026". Any other comma stays.
+ *
+ * @param ds the date as YYYY-MM-DD
+ * @param options the parts to show
+ * @param locale a BCP 47 tag
+ */
 function format(ds: string, options: Intl.DateTimeFormatOptions, locale: string): string {
-	return new Intl.DateTimeFormat(locale, options).format(parseDateStr(ds)).replace(',', '')
+	return new Intl.DateTimeFormat(locale, options).formatToParts(parseDateStr(ds))
+		.map((part, i, parts) => parts[i - 1]?.type === 'weekday' ? part.value.replace(/^,/, '') : part.value)
+		.join('')
+}
+
+/**
+ * Whether the locale writes the day before the month: "16 Dec", not "Dec 16".
+ *
+ * @param locale a BCP 47 tag
+ */
+function dayBeforeMonth(locale: string): boolean {
+	const types = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' }).formatToParts().map(part => part.type)
+	return types.indexOf('day') < types.indexOf('month')
 }
 
 /**
@@ -163,6 +183,9 @@ function byDay(last: string, today: string, locale: string): string {
 /**
  * "Mon 7 to Wed 9 Dec", "Mon 30 Nov to Wed 2 Dec", "Wed 30 Dec 2026 to Fri 1
  * Jan 2027": a period's first and last day, the year only outside this one.
+ * Within one month the first date leaves the month out only where the day comes
+ * first: "Mon Dec 7 to Wed Dec 9" in US English. Not `formatRange`, which
+ * writes a dash instead of "to".
  *
  * @param from the first day, YYYY-MM-DD
  * @param to the last day, YYYY-MM-DD
@@ -175,7 +198,7 @@ export function periodRangeText(from: string, to: string, today: string, locale:
 	const end: Intl.DateTimeFormatOptions = { weekday: 'short', day: 'numeric', month: 'short' }
 	if (withYear) end.year = 'numeric'
 	const start: Intl.DateTimeFormatOptions = { weekday: 'short', day: 'numeric' }
-	if (from.slice(0, 7) !== to.slice(0, 7)) start.month = 'short'
+	if (from.slice(0, 7) !== to.slice(0, 7) || !dayBeforeMonth(locale)) start.month = 'short'
 	if (from.slice(0, 4) !== to.slice(0, 4)) start.year = 'numeric'
 	return `${format(from, start, locale)} to ${format(to, end, locale)}`
 }
