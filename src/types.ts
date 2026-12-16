@@ -18,10 +18,11 @@ export type PeriodUnit = 'day' | 'week' | 'month'
 
 /**
  * A goal's period: 1 to 99 days, weeks or months. `type` is "calendar"
- * (weeks, months, 1 day) or "fixed" (days, 1 day too): answers always carry
- * it; the web never sends it, so the server picks it (and a Fix keeps the
- * version's own). Periods are compared by type, unit and count, 1 day
- * read as calendar (`samePeriod` in goals.ts).
+ * (weeks, months, 1 day), "fixed" (days, 1 day too) or "untilMet" (any unit:
+ * each period ends the day the goal is met, and count and unit only say when
+ * that is expected). Answers always carry it, and the web always sends it.
+ * Periods are compared by type, unit and count, a 1-day fixed one read as
+ * calendar (`samePeriod` in goals.ts).
  */
 export interface GoalPeriod {
 	type?: string
@@ -60,13 +61,14 @@ export interface Goal {
 	versions: GoalVersion[]
 }
 
-export type GoalState = 'onTrack' | 'neededToday' | 'met' | 'cantBeMet' | 'atLimit' | 'overLimit' | 'noEntries' | 'inProgress'
+export type GoalState = 'onTrack' | 'neededToday' | 'met' | 'cantBeMet' | 'atLimit' | 'overLimit' | 'noEntries' | 'inProgress' | 'overdue' | 'reachedLate'
 
 /** How a goal stands, from `goals` in `GET /api/stats`; worked out on the server. */
 export interface GoalStats {
 	goalId: number
 	/** The open period's version; null when the goal ended (as are the next six). */
 	versionId: number | null
+	/** On an "untilMet" goal `to` is the expected last day, before today while overdue. */
 	period: { from: string, to: string } | null
 	progress: number | null
 	state: GoalState | null

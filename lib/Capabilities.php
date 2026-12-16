@@ -64,6 +64,7 @@ class Capabilities implements ICapability {
 	 *             numberTracks: bool,
 	 *             choiceTracks: bool,
 	 *             goals: bool,
+	 *             goalsUntilMet: bool,
 	 *         },
 	 *     },
 	 * }
@@ -139,6 +140,10 @@ class Capabilities implements ICapability {
 					// `goal` on tracks, `goals` in stats and `firstDayOfWeek` in
 					// preferences. Older servers 404 the routes and leave the fields out.
 					'goals' => true,
+					// Goals whose next period starts when the goal is met: `period.type`
+					// "untilMet" on goal writes and imports, and the states "overdue" and
+					// "reachedLate" in stats. Older servers refuse the type (400).
+					'goalsUntilMet' => true,
 				],
 			],
 		];

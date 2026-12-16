@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [Unreleased]
+
+### Added
+- A goal's next period can start when the goal is met ("Next period starts" in the goal form, for "At least" and "Exactly" comparisons): the period ends on the day it is met, and the goal is shown as overdue after the period's expected end until it is met
+- Number track goals with period of 1 day can now have "In total" aggregate; a day without an entry counts as 0
+- API: `period.type` `untilMet`, the goal states `overdue` and `reachedLate` (flag `goalsUntilMet`); `aggregate` `sum` on 1-day Number goals
+
+### Notes and known issues
+- Goals goal with the new period start rule are shown as read-only in Tickdroid, Tickcli and TickLLMe until they are updated to versions which support the new feature
+- Saving a Number track goal with period of 1 day and "In total" aggregate in Tickdroid 1.7.0 or TickLLMe 0.3 may change the aggregate to "On average"; in Tickdroid also when nothing was changed on the form
+- Downgrading Tickbuddy once a goal exists with the new period start rule is not possible. An older version refuses to import an export holding such a goal.
+
+
 ## [3.3.1] - 2026-12-14
 
 ### Changed

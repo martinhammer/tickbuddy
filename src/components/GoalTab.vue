@@ -25,6 +25,7 @@ import {
 	deleteVersionText,
 	endGoalText,
 	goalSentence,
+	periodsWord,
 	sinceText,
 	thisPeriodText,
 	versionDatesText,
@@ -82,7 +83,7 @@ const minSince = computed(() => {
 	return ends.length > 0 ? ends[ends.length - 1] : null
 })
 const currentSentence = computed(() => current.value ? goalSentence(current.value, props.track) : '')
-// "This period: Mon 7 to Wed 9 Dec" for 2 or more days, weeks or months, from the stats' open period
+// "This period: Mon 7 to Wed 9 Dec" for 2 or more days, weeks or months, and always on a goal that waits until it's met, from the stats' open period
 const thisPeriod = computed(() => current.value && stats.value?.versionId === current.value.id
 	? thisPeriodText(current.value.period, stats.value.period, today.value)
 	: '')
@@ -203,6 +204,7 @@ async function confirmDeleteVersion(): Promise<void> {
 		<GoalForm v-if="mode !== 'view'"
 			:track="track"
 			:current="mode === 'change' ? current : null"
+			:stats="mode === 'change' ? stats : null"
 			:min-since="mode === 'new' ? minSince : null"
 			:today="today"
 			:first-day="firstDay"
@@ -329,7 +331,10 @@ async function confirmDeleteVersion(): Promise<void> {
 				</NcButton>
 				<div v-show="howToOpen" id="tickbuddy-how-goals-work" :class="$style.howTo">
 					<p>
-						<strong>Periods.</strong> A goal is evaluated per day, per week or per month, or per 2 or more days, weeks or months. Days are counted in blocks from the goal's start date ("per 3 days" from Mon 7 Dec: 7 to 9 Dec, 10 to 12 Dec, …). Weeks start on the first day of the week set in your Nextcloud account settings (currently {{ weekdayName(firstDay) }}). A goal over several weeks or months evaluates them together, starting from the week or month it starts in. Changing a goal to another period resets its goal streak.
+						<strong>Periods.</strong> A goal is evaluated per day, week or month, or per several of them. Weeks start on the first day of the week in your Nextcloud settings (currently {{ weekdayName(firstDay) }}). Several days are counted in blocks from the goal's start date ("per 3 days" from Mon 7 Dec: 7 to 9 Dec, 10 to 12 Dec, …), and several weeks or months from the week or month it starts in. Changing a goal to another period resets its goal streak.
+					</p>
+					<p>
+						<strong>When the next period starts.</strong> Normally on a fixed schedule, when the period ends. "At least" and "exactly" goals can instead start the next period when the goal is met; on a Number track, only "in total" goals can. "At least 1 time within 10 days" then ends on the day you tick, and the next 10 days start the day after. A period that runs past its 10 days shows as overdue until the goal is met, and counts as missed.
 					</p>
 					<p>
 						<strong>What counts.</strong> Yes/No: the days ticked. Counter: the values added up; a day without an entry counts as 0. Number: the values added up ("in total") or averaged ("on average"); days without an entry are left out, and a period with no entries isn't evaluated. Choice: the days on which one of the goal's options was chosen.
@@ -365,7 +370,7 @@ async function confirmDeleteVersion(): Promise<void> {
 			size="small"
 			@update:open="(open) => { if (!open) deleting = false }">
 			<NcNoteCard type="warning">
-				This will permanently delete the goal and its results: {{ current && current.period.count === 1 ? `${current.period.unit}s` : 'periods' }} met and goal streaks. Your ticks and notes aren't affected.
+				This will permanently delete the goal and its results: {{ current ? periodsWord(current.period) : 'periods' }} met and goal streaks. Your ticks and notes aren't affected.
 			</NcNoteCard>
 			<template #actions>
 				<NcButton v-if="current"

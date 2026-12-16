@@ -9,10 +9,14 @@ import NcTextField from '@nextcloud/vue/components/NcTextField'
 import { parseDateStr, toDateStr } from '../dates.ts'
 import {
 	type GoalDraft,
+	draftAggregate,
 	draftFrom,
+	draftIsOneDay,
 	draftMissing,
 	draftPeriod,
 	draftSentence,
+	draftTimesFixed,
+	draftValue,
 	goalSentence,
 	hasFinishedPeriod,
 	newGoalOptionLabel,
@@ -23,13 +27,14 @@ import {
 	startDateHint,
 } from '../goals.ts'
 import { MDI_BULLSEYE_ARROW } from '../icons.ts'
-import type { GoalAggregate, GoalComparison, GoalFields, GoalVersion, PeriodUnit, Track } from '../types.ts'
+import type { GoalAggregate, GoalComparison, GoalFields, GoalStats, GoalVersion, PeriodUnit, Track } from '../types.ts'
 
 // The New goal and Change goal form, in place of the Goal tab's view, as New
 // public link replaces its tab: labelled fields in a two-column grid (as
-// Calendar's repeat editor and the Number settings), the goal sentence under
-// them, then Start date (New goal) or the choice between fixing the goal and a
-// new goal from this period (Change goal, once a period has finished).
+// Calendar's repeat editor and the Number settings), Start date (New goal),
+// the goal sentence, so nothing below it can change it, then the choice between
+// fixing the goal and a new goal from this period (Change goal, once a period
+// has finished).
 
 export type GoalSave =
 	| { kind: 'new', fields: GoalFields, since: string }
@@ -40,6 +45,8 @@ const props = defineProps<{
 	track: Track
 	/** The current version, to change; null for New goal */
 	current: GoalVersion | null
+	/** The goal's entry in the stats, which know an "untilMet" goal's periods */
+	stats: GoalStats | null
 	/** After End goal: the start date can't go before this day */
 	minSince: string | null
 	today: string
@@ -82,6 +89,9 @@ const AGGREGATES: Choice<GoalAggregate>[] = [
 	{ id: 'sum', label: 'In total', description: 'adds up every entry' },
 	{ id: 'average', label: 'On average', description: 'over the days with an entry' },
 ]
+const FIXED_SCHEDULE: Choice<boolean> = { id: false, label: 'On a fixed schedule', description: 'When the period ends' }
+const WHEN_MET: Choice<boolean> = { id: true, label: 'When the goal is met', description: 'The day after the goal is met' }
+const NEXT_PERIODS = [FIXED_SCHEDULE, WHEN_MET]
 const TIMES_PER_DAY: Choice<string>[] = [{ id: '1', label: '1' }, { id: '0', label: '0' }]
 
 const units = computed<Choice<PeriodUnit>[]>(() => {
@@ -96,23 +106,32 @@ function selectModel<T>(choices: () => Choice<T>[], get: () => T, set: (value: T
 	})
 }
 
-const comparison = selectModel(() => COMPARISONS, () => draft.value.comparison, (v) => { draft.value.comparison = v })
-// A goal per day (every 1 day) is, on a Number, always an average, shown
-// disabled; from 2 days the choice is back, as on weeks and months
-const aggregate = selectModel(() => AGGREGATES, () => isOneDay.value ? 'average' : draft.value.aggregate, (v) => { draft.value.aggregate = v })
+const comparison = selectModel(() => COMPARISONS, () => draft.value.comparison, (v) => {
+	draft.value.comparison = v
+	if (!canWait.value) draft.value.untilMet = false
+})
+// Every 1 day starts On average and keeps its own choice; a goal that waits
+// until it's met is always In total, shown disabled
+const aggregate = selectModel(() => AGGREGATES, () => draftAggregate(draft.value), (v) => {
+	if (isOneDay.value) draft.value.oneDayAggregate = v
+	else draft.value.aggregate = v
+})
+// Only At least and Exactly can be reached; the others show the fixed schedule, disabled
+const canWait = computed(() => draft.value.comparison === 'atLeast' || draft.value.comparison === 'exactly')
+const nextPeriod = selectModel(() => NEXT_PERIODS, () => draft.value.untilMet, (v) => {
+	draft.value.untilMet = v
+	if (v) draft.value.aggregate = 'sum'
+})
 const unit = selectModel(() => units.value, () => draft.value.unit, (v) => {
 	draft.value.unit = v
 	// A count goal per day is 1 or 0
-	if (isOneDay.value) {
-		draft.value.aggregate = 'average'
+	if (dailyTimes.value) {
 		// The 1/0 select can't show anything else: an empty one waits for a choice
-		if (isCount.value) {
-			if (!['0', '1'].includes(draft.value.value.trim())) draft.value.value = ''
-			if (!['0', '1'].includes(draft.value.value2.trim())) draft.value.value2 = ''
-		}
+		if (!['0', '1'].includes(draft.value.value.trim())) draft.value.value = ''
+		if (!['0', '1'].includes(draft.value.value2.trim())) draft.value.value2 = ''
 	}
 })
-const timesPerDay = selectModel(() => TIMES_PER_DAY, () => draft.value.value.trim(), (v) => { draft.value.value = v })
+const timesPerDay = selectModel(() => TIMES_PER_DAY, () => draftValue(draft.value, props.track).trim(), (v) => { draft.value.value = v })
 const timesPerDay2 = selectModel(() => TIMES_PER_DAY, () => draft.value.value2.trim(), (v) => { draft.value.value2 = v })
 
 const optionChoices = computed(() => (props.track.options ?? []).map(o => ({ id: o.value, label: o.label })))
@@ -121,10 +140,11 @@ const chosenOptions = computed({
 	set: (chosen: { id: number }[] | null) => { draft.value.options = (chosen ?? []).map(c => c.id) },
 })
 
-// Every 1 day: Every may be 2 to 99 days too
-const isOneDay = computed(() => draft.value.unit === 'day' && /^\s*1\s*$/.test(draft.value.count))
+const isOneDay = computed(() => draftIsOneDay(draft.value))
 const isBetween = computed(() => draft.value.comparison === 'between')
 const dailyTimes = computed(() => isCount.value && isOneDay.value)
+// Within a day, a tick can only be wanted once
+const timesFixed = computed(() => draftTimesFixed(draft.value, props.track))
 
 // "Times", "Value (km)", "From", "To"
 const valueLabel = computed(() => {
@@ -150,6 +170,8 @@ const period = computed(() => draftPeriod(draft.value))
 
 // Ids to focus the first wrong field by
 const ids = {
+	comparison: useId(),
+	aggregate: useId(),
 	options: useId(),
 	value: useId(),
 	value2: useId(),
@@ -175,7 +197,7 @@ const hint = computed(() => period.value
 
 // --- Change goal: fix, or a new goal from this period ---
 
-const offersNewFromPeriod = computed(() => props.current !== null && hasFinishedPeriod(props.current, props.today, props.firstDay))
+const offersNewFromPeriod = computed(() => props.current !== null && hasFinishedPeriod(props.current, props.today, props.firstDay, props.stats))
 const newPeriod = computed(() => period.value ?? props.current?.period ?? { unit: 'week' as const, count: 1 })
 
 // Waits only for the required fields, as New track's canAdd; out-of-range
@@ -188,7 +210,7 @@ async function save(): Promise<void> {
 	const fields = read.value.fields
 	if (!fields) {
 		await nextTick()
-		const first = (['options', 'value', 'value2', 'count'] as const).find(field => read.value.errors[field])
+		const first = (['options', 'comparison', 'aggregate', 'value', 'value2', 'count'] as const).find(field => read.value.errors[field])
 		if (first) document.getElementById(ids[first])?.focus()
 		return
 	}
@@ -240,28 +262,39 @@ function onFormEscape(event: KeyboardEvent): void {
 				</p>
 			</div>
 
-			<NcSelect v-model="comparison"
-				:options="COMPARISONS"
-				:clearable="false"
-				:searchable="false"
-				input-label="Comparison"
-				:class="[$style.select, { [$style.full]: isBetween && !isNumber }]" />
+			<div :class="[$style.cell, { [$style.full]: isBetween && !isNumber }]">
+				<NcSelect v-model="comparison"
+					:options="COMPARISONS"
+					:clearable="false"
+					:searchable="false"
+					input-label="Comparison"
+					:input-id="ids.comparison"
+					:class="$style.select" />
+				<p v-if="errors.comparison" :class="$style.error">
+					{{ errors.comparison }}
+				</p>
+			</div>
 
-			<NcSelect v-if="isNumber"
-				v-model="aggregate"
-				:options="AGGREGATES"
-				:clearable="false"
-				:searchable="false"
-				:disabled="isOneDay"
-				input-label="Aggregate"
-				:class="$style.select">
-				<template #option="option">
-					<span :class="$style.optionLines">
-						<span>{{ option.label }}</span>
-						<span :class="$style.optionDescription">{{ option.description }}</span>
-					</span>
-				</template>
-			</NcSelect>
+			<div v-if="isNumber" :class="$style.cell">
+				<NcSelect v-model="aggregate"
+					:options="AGGREGATES"
+					:clearable="false"
+					:searchable="false"
+					:disabled="draft.untilMet"
+					input-label="Aggregate"
+					:input-id="ids.aggregate"
+					:class="$style.select">
+					<template #option="option">
+						<span :class="$style.optionLines">
+							<span>{{ option.label }}</span>
+							<span :class="$style.optionDescription">{{ option.description }}</span>
+						</span>
+					</template>
+				</NcSelect>
+				<p v-if="errors.aggregate" :class="$style.error">
+					{{ errors.aggregate }}
+				</p>
+			</div>
 
 			<!-- A count goal per day can only be 1 or 0; per N days it is typed -->
 			<template v-if="dailyTimes">
@@ -269,6 +302,7 @@ function onFormEscape(event: KeyboardEvent): void {
 					:options="TIMES_PER_DAY"
 					:clearable="false"
 					:searchable="false"
+					:disabled="timesFixed"
 					:input-label="isBetween ? 'From' : 'Times'"
 					:input-id="ids.value"
 					:class="$style.select" />
@@ -318,11 +352,24 @@ function onFormEscape(event: KeyboardEvent): void {
 				:searchable="false"
 				input-label="Period"
 				:class="$style.select" />
-		</div>
 
-		<p :class="$style.sentence" aria-live="polite">
-			{{ sentence }}
-		</p>
+			<div :class="$style.full">
+				<NcSelect v-model="nextPeriod"
+					:options="NEXT_PERIODS"
+					:clearable="false"
+					:searchable="false"
+					:disabled="!canWait"
+					input-label="Next period starts"
+					:class="$style.select">
+					<template #option="option">
+						<span :class="$style.optionLines">
+							<span>{{ option.label }}</span>
+							<span :class="$style.optionDescription">{{ option.description }}</span>
+						</span>
+					</template>
+				</NcSelect>
+			</div>
+		</div>
 
 		<template v-if="!current">
 			<!-- NcDateTimePickerNative renders an NcInputField, whose root is width: 100% -->
@@ -341,7 +388,11 @@ function onFormEscape(event: KeyboardEvent): void {
 			</p>
 		</template>
 
-		<fieldset v-else-if="offersNewFromPeriod" :class="$style.fieldset">
+		<p :class="$style.sentence" aria-live="polite">
+			{{ sentence }}
+		</p>
+
+		<fieldset v-if="current && offersNewFromPeriod" :class="$style.fieldset">
 			<legend :class="$style.legend">
 				How to apply the change
 			</legend>
@@ -358,9 +409,9 @@ function onFormEscape(event: KeyboardEvent): void {
 				type="radio"
 				value="newFromPeriod"
 				name="tickbuddy-goal-change">
-				{{ newGoalOptionLabel(newPeriod) }}
+				{{ newGoalOptionLabel(newPeriod, current.period) }}
 				<template #description>
-					{{ newGoalOptionText(current, newPeriod, today, firstDay) }}
+					{{ newGoalOptionText(current, newPeriod, today, firstDay, stats) }}
 				</template>
 			</NcCheckboxRadioSwitch>
 		</fieldset>
@@ -402,6 +453,10 @@ function onFormEscape(event: KeyboardEvent): void {
 
 .full {
 	grid-column: 1 / -1;
+}
+
+.cell {
+	min-width: 0;
 }
 
 /* NcSelect's own rule (.nc-select.v-select.select, 0,3,0) sets a 260px

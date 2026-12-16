@@ -13,7 +13,7 @@ import { cellWrites, keepCells, replaceDays, tickKey } from '../cellWrites.ts'
 import { addDays, fmtDayLabel, parseDateStr, toDateStr } from '../dates.ts'
 import { isEditable, LOCKED_DAY_MESSAGE } from '../editableDays.ts'
 import { goalFilterEmptyTitle, goalFilterTrackIds } from '../goalFilter.ts'
-import { journalGoalTitle } from '../goals.ts'
+import { isNeededState, journalGoalTitle } from '../goals.ts'
 import { MDI_BULLSEYE_ARROW, MDI_CALENDAR_OUTLINE, MDI_CALENDAR_TODAY, MDI_PHONE_ROTATE_LANDSCAPE, MDI_PHONE_ROTATE_PORTRAIT } from '../icons.ts'
 import type { JournalActions, JournalGoal } from '../journal.ts'
 import { decimalsOf, toWire } from '../numberValue.ts'
@@ -108,7 +108,7 @@ const goals = computed(() => {
 		const goalStats = version ? byTrack.get(track.id)?.goals?.find(g => g.versionId === version.id) : undefined
 		if (!version || !goalStats) continue
 		out.set(track.id, {
-			needed: goalStats.state === 'neededToday',
+			needed: isNeededState(goalStats.state),
 			title: journalGoalTitle(goalStats, version, track, today.value),
 		})
 	}

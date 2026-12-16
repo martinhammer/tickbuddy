@@ -232,6 +232,33 @@ final class GoalServiceTest extends TestCase {
 		$this->assertSame('calendar', $week->versions[0]->getPeriodType());
 	}
 
+	public function testAnUntilMetGoalIsStoredAndAnsweredOnEveryUnitAndKeptByAFix(): void {
+		foreach (['day', 'week', 'month'] as $i => $unit) {
+			$record = $this->service->create(self::USER, 1, ['comparison' => 'atLeast', 'value' => 1, 'period' => ['type' => 'untilMet', 'unit' => $unit, 'count' => 1]], '2026-11-02');
+			$goal = $record->goal->getId();
+			$versionId = $record->versions[0]->getId();
+			$this->assertSame(['type' => 'untilMet', 'unit' => $unit, 'count' => 1], $record->toWire('boolean')['versions'][0]['period'], (string)$i);
+
+			$kept = $this->service->fixVersion(self::USER, $goal, $versionId, ['comparison' => 'exactly', 'value' => 1, 'period' => ['unit' => $unit, 'count' => 2]]);
+			$this->assertSame('untilMet', $kept->versions[0]->getPeriodType());
+			$this->service->delete(self::USER, $goal);
+		}
+	}
+
+	public function testAFixWithAnotherTypeChangesAnUntilMetGoal(): void {
+		$record = $this->service->create(self::USER, 1, ['comparison' => 'atLeast', 'value' => 1, 'period' => ['type' => 'untilMet', 'unit' => 'day', 'count' => 10]], null);
+
+		$fixed = $this->service->fixVersion(self::USER, $record->goal->getId(), $record->versions[0]->getId(), ['comparison' => 'atLeast', 'value' => 1, 'period' => ['type' => 'fixed', 'unit' => 'day', 'count' => 10]]);
+
+		$this->assertSame('fixed', $fixed->versions[0]->getPeriodType());
+	}
+
+	public function testAnUntilMetNumberGoalIsSavedInTotal(): void {
+		$record = $this->service->create(self::USER, 2, ['comparison' => 'atLeast', 'value' => 10, 'period' => ['type' => 'untilMet', 'unit' => 'day', 'count' => 1]], null);
+
+		$this->assertSame('sum', $record->toWire('number')['versions'][0]['aggregate']);
+	}
+
 	public function testAPeriodTypeThatDoesntFitTheUnitIsRefusedWithNothingSaved(): void {
 		$calendarDays = ['comparison' => 'atLeast', 'value' => 2, 'period' => ['type' => 'calendar', 'unit' => 'day', 'count' => 3]];
 		$fixedWeek = ['comparison' => 'atLeast', 'value' => 3, 'period' => ['type' => 'fixed', 'unit' => 'week', 'count' => 1]];
