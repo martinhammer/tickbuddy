@@ -117,7 +117,7 @@ class StatsService {
 		}
 		if ($start !== null) {
 			$earliest = min(array_map(fn (GoalRecord $r) => $r->versions === [] ? $start : $r->versions[0]->getSinceDate(), $records));
-			// The first period can start up to a month before the first `since`
+			// The first period can start up to a month before the first `since` (an untilMet one starts on it)
 			$anchor = gmdate('Y-m-01', (int)strtotime($earliest . ' UTC -7 days'));
 			if ($anchor < $start) {
 				$values = $this->tickMapper->findValuesByUser($userId, $last, $track->getId(), $anchor)[$track->getId()] ?? [];

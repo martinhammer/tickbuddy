@@ -1011,4 +1011,320 @@ final class GoalEvaluatorTest extends TestCase {
 		$g = self::evaluate(self::ticks(['2026-12-07', '2026-12-08', '2026-12-12']), [['comparison' => 'atMost', 'value' => 3, 'since' => '2026-12-07']], '2026-12-12');
 		$this->assertSame(['atLimit', 1], [$g['state'], $g['daysLeft']]);
 	}
+
+	// --- Periods that end when the goal is met (untilMet). 1 Dec 2026 is a Tuesday, 7 Dec a Monday ---
+
+	/**
+	 * Exactly 3 times within 10 days, from 1 Dec.
+	 *
+	 * @param array<string, mixed> $overrides
+	 * @return array<string, mixed>
+	 */
+	private static function untilMet(array $overrides = []): array {
+		return $overrides + ['periodType' => 'untilMet', 'comparison' => 'exactly', 'value' => 3, 'unit' => 'day', 'count' => 10, 'since' => '2026-12-01'];
+	}
+
+	/**
+	 * Evaluated with the end day as the real today.
+	 *
+	 * @param array<string, int> $values
+	 * @param array<string, mixed> $version
+	 */
+	private static function asOf(string $day, array $values, array $version, string $type = 'boolean', bool $allowNegative = false): array {
+		return self::evaluate($values, [$version], $day, $type, self::MONDAY, $type === 'number' ? 1 : null, $day, $allowNegative);
+	}
+
+	/**
+	 * @return array{string, string, string, int|float|null, int|float|null, int, bool} from, to, state, progress, remaining, daysLeft, neededAtDayStart
+	 */
+	private static function open(array $g): array {
+		return [$g['period']['from'], $g['period']['to'], $g['state'], $g['progress'], $g['remaining'], $g['daysLeft'], $g['neededAtDayStart']];
+	}
+
+	/**
+	 * @return array<string, array{string, array<string, int>, array<string, mixed>, string, array<int, mixed>, 5?: bool}>
+	 */
+	public static function untilMetStates(): array {
+		$early = self::ticks(['2026-12-03', '2026-12-06', '2026-12-09']);
+		$late = self::ticks(['2026-12-03', '2026-12-08', '2026-12-14']);
+		$short = self::ticks(['2026-12-03', '2026-12-08']);
+		$counter = self::untilMet(['value' => 8, 'count' => 3]);
+		$km = self::untilMet(['comparison' => 'atLeast', 'value' => 20000, 'aggregate' => 'sum', 'unit' => 'week', 'count' => 2, 'since' => '2026-12-07']);
+		$run = ['2026-12-07' => 12000, '2026-12-09' => 6500];
+		$mood = self::untilMet(['comparison' => 'atLeast', 'value' => 2, 'options' => [5], 'unit' => 'week', 'count' => 1, 'since' => '2026-12-07']);
+		$moods = ['2026-12-08' => 5, '2026-12-13' => 3];
+		$daily = self::untilMet(['comparison' => 'atLeast', 'value' => 1, 'count' => 1]);
+		$days = self::ticks(['2026-12-01', '2026-12-02', '2026-12-05']);
+		return [
+			'1 met early, closing today' => ['boolean', $early, self::untilMet(), '2026-12-09', ['2026-12-01', '2026-12-10', 'met', 3, null, 0, false]],
+			'2 the next period starts the day after' => ['boolean', $early, self::untilMet(), '2026-12-12', ['2026-12-10', '2026-12-19', 'onTrack', 0, 3, 8, false]],
+			'3 needed on the expected last day' => ['boolean', $short, self::untilMet(), '2026-12-10', ['2026-12-01', '2026-12-10', 'neededToday', 2, 1, 1, true]],
+			'4 overdue' => ['boolean', $short, self::untilMet(), '2026-12-11', ['2026-12-01', '2026-12-10', 'overdue', 2, 1, 0, true]],
+			'5 reached late' => ['boolean', $late, self::untilMet(), '2026-12-14', ['2026-12-01', '2026-12-10', 'reachedLate', 3, null, 0, true]],
+			'6 after a late period' => ['boolean', $late, self::untilMet(), '2026-12-15', ['2026-12-15', '2026-12-24', 'onTrack', 0, 3, 10, false]],
+			'can\'t be met on time' => ['boolean', self::ticks(['2026-12-03']), self::untilMet(), '2026-12-10', ['2026-12-01', '2026-12-10', 'cantBeMet', 1, 2, 1, false]],
+			'8 a Counter at its exact value' => ['counter', ['2026-12-01' => 5, '2026-12-02' => 3], $counter, '2026-12-02', ['2026-12-01', '2026-12-03', 'atLimit', 8, null, 0, false]],
+			'9 a Counter past its exact value' => ['counter', ['2026-12-01' => 5, '2026-12-02' => 4], $counter, '2026-12-02', ['2026-12-01', '2026-12-03', 'overLimit', 9, null, 0, false]],
+			'late and past an exact value is late' => ['counter', ['2026-12-01' => 5, '2026-12-06' => 4], $counter, '2026-12-06', ['2026-12-01', '2026-12-03', 'reachedLate', 9, null, 0, true]],
+			'10 the excess isn\'t carried' => ['counter', ['2026-12-01' => 10], ['comparison' => 'atLeast'] + $counter, '2026-12-02', ['2026-12-02', '2026-12-04', 'onTrack', 0, 8, 3, false]],
+			'11 a total on its expected last day' => ['number', $run, $km, '2026-12-20', ['2026-12-07', '2026-12-20', 'neededToday', 18.5, 1.5, 1, true]],
+			'12 settled short' => ['number', $run + ['2026-12-20' => 1000], $km, '2026-12-20', ['2026-12-07', '2026-12-20', 'cantBeMet', 19.5, 0.5, 0, true]],
+			'13 then overdue' => ['number', $run + ['2026-12-20' => 1000], $km, '2026-12-21', ['2026-12-07', '2026-12-20', 'overdue', 19.5, 0.5, 0, true]],
+			'14 then reached late' => ['number', $run + ['2026-12-20' => 1000, '2026-12-22' => 3000], $km, '2026-12-22', ['2026-12-07', '2026-12-20', 'reachedLate', 22.5, null, 0, true]],
+			'a Number exactly at its value is settled' => ['number', ['2026-12-07' => 20000], ['comparison' => 'exactly'] + $km, '2026-12-07', ['2026-12-07', '2026-12-20', 'met', 20, null, 0, false]],
+			'15 negative values' => ['number', ['2027-02-02' => 12000, '2027-02-03' => -5000], self::untilMet(['comparison' => 'atLeast', 'value' => 10000, 'aggregate' => 'sum', 'unit' => 'month', 'count' => 1, 'since' => '2027-01-31']), '2027-02-03', ['2027-02-03', '2027-03-02', 'onTrack', -5, 15, 27, false], true],
+			'17 weeks are 7 days each from the start' => ['boolean', [], self::untilMet(['comparison' => 'atLeast', 'unit' => 'week', 'count' => 2, 'since' => '2026-12-03']), '2026-12-03', ['2026-12-03', '2026-12-16', 'onTrack', 0, 3, 14, false]],
+			'18 another option settles the day' => ['choice', $moods, $mood, '2026-12-13', ['2026-12-07', '2026-12-13', 'cantBeMet', 1, 1, 0, true]],
+			'18 and is overdue the day after' => ['choice', $moods, $mood, '2026-12-14', ['2026-12-07', '2026-12-13', 'overdue', 1, 1, 0, true]],
+			'19 daily, needed' => ['boolean', $days, $daily, '2026-12-03', ['2026-12-03', '2026-12-03', 'neededToday', 0, 1, 1, true]],
+			'19 daily, overdue' => ['boolean', $days, $daily, '2026-12-04', ['2026-12-03', '2026-12-03', 'overdue', 0, 1, 0, true]],
+			'19 daily, late' => ['boolean', $days, $daily, '2026-12-05', ['2026-12-03', '2026-12-03', 'reachedLate', 1, null, 0, true]],
+			'19 daily, the next' => ['boolean', $days, $daily, '2026-12-06', ['2026-12-06', '2026-12-06', 'neededToday', 0, 1, 1, true]],
+		];
+	}
+
+	/**
+	 * @dataProvider untilMetStates
+	 * @param array<string, int> $values
+	 * @param array<string, mixed> $version
+	 * @param array<int, mixed> $expected
+	 */
+	public function testAnOpenUntilMetPeriod(string $type, array $values, array $version, string $day, array $expected, bool $allowNegative = false): void {
+		// assertEquals: 20 and 20.0 are the same on the wire
+		$this->assertEquals($expected, self::open(self::asOf($day, $values, $version, $type, $allowNegative)));
+	}
+
+	public function testUntilMetResults(): void {
+		$early = self::asOf('2026-12-12', self::ticks(['2026-12-03', '2026-12-06', '2026-12-09']), self::untilMet());
+		$this->assertSame([1, 1], [$early['periodsMet'], $early['periodsEvaluated']]);
+		$this->assertSame(self::goalRun(true, 1, '2026-12-01', '2026-12-09'), $early['current']);
+
+		$late = self::asOf('2026-12-15', self::ticks(['2026-12-03', '2026-12-08', '2026-12-14']), self::untilMet());
+		$this->assertSame([0, 1], [$late['periodsMet'], $late['periodsEvaluated']]);
+		$this->assertSame(self::goalRun(false, 1, '2026-12-01', '2026-12-14'), $late['current']);
+
+		// Past an exact value: missed, though on time
+		$over = self::asOf('2026-12-03', ['2026-12-01' => 5, '2026-12-02' => 4], self::untilMet(['value' => 8, 'count' => 3]), 'counter');
+		$this->assertSame([0, 1, '2026-12-03'], [$over['periodsMet'], $over['periodsEvaluated'], $over['period']['from']]);
+
+		// The first day a total reaches its value counts, though a later negative value takes it back under
+		$negative = self::asOf('2027-02-03', ['2027-02-02' => 12000, '2027-02-03' => -5000], self::untilMet(['comparison' => 'atLeast', 'value' => 10000, 'aggregate' => 'sum', 'unit' => 'month', 'count' => 1, 'since' => '2027-01-31']), 'number', true);
+		$this->assertSame(self::goalRun(true, 1, '2027-01-31', '2027-02-02'), $negative['current']);
+
+		// Within a day, three days late
+		$daily = self::asOf('2026-12-06', self::ticks(['2026-12-01', '2026-12-02', '2026-12-05']), self::untilMet(['comparison' => 'atLeast', 'value' => 1, 'count' => 1]));
+		$this->assertSame([2, 3], [$daily['periodsMet'], $daily['periodsEvaluated']]);
+		$this->assertSame(self::goalRun(true, 2, '2026-12-01', '2026-12-02'), $daily['longestStreak']);
+	}
+
+	public function testWithinTenDaysOfTheLastTime(): void {
+		$g = self::asOf('2026-12-07', self::ticks(['2026-12-02', '2026-12-05']), self::untilMet(['comparison' => 'atLeast', 'value' => 1]));
+
+		$this->assertSame(['from' => '2026-12-06', 'to' => '2026-12-15'], $g['period']);
+		$this->assertSame(self::goalRun(true, 2, '2026-12-01', '2026-12-05'), $g['current']);
+	}
+
+	/**
+	 * @return list<array{string, int, string}>
+	 */
+	public static function monthPeriods(): array {
+		return [
+			['2027-01-28', 1, '2027-02-27'],
+			['2027-01-29', 1, '2027-02-28'],
+			['2027-01-31', 1, '2027-02-28'],
+			['2027-02-01', 1, '2027-02-28'],
+			['2027-02-28', 1, '2027-03-31'],
+			['2028-01-29', 1, '2028-02-28'],
+			['2028-01-30', 1, '2028-02-29'],
+			['2028-01-31', 1, '2028-02-29'],
+			['2028-02-28', 1, '2028-03-27'],
+			['2028-02-29', 1, '2028-03-31'],
+			['2027-04-30', 1, '2027-05-31'],
+			['2027-03-31', 2, '2027-05-31'],
+			['2028-02-29', 12, '2029-02-28'],
+			['2027-02-28', 12, '2028-02-29'],
+			// Across the new year
+			['2026-12-01', 1, '2026-12-31'],
+			['2026-12-15', 1, '2027-01-14'],
+			['2026-12-31', 2, '2027-02-28'],
+		];
+	}
+
+	/**
+	 * @dataProvider monthPeriods
+	 */
+	public function testMonthsEndTheDayBeforeTheSameDateOrOnTheMonthEnd(string $start, int $months, string $last): void {
+		$day = (int)StatsService::dayNumber($start);
+		$this->assertSame(StatsService::dayNumber($last), GoalEvaluator::monthPeriodLastDay($day, $months));
+		$g = self::asOf($start, [], self::untilMet(['comparison' => 'atLeast', 'value' => 1, 'unit' => 'month', 'count' => $months, 'since' => $start]));
+		$this->assertSame(['from' => $start, 'to' => $last], $g['period']);
+	}
+
+	public function testAnEditToAnEarlierDayMovesEveryLaterUntilMetPeriod(): void {
+		$dates = [];
+		for ($d = new \DateTimeImmutable('2026-10-03', new \DateTimeZone('UTC')); $d->format('Y-m-d') <= '2026-12-16'; $d = $d->modify('+3 days')) {
+			$dates[] = $d->format('Y-m-d');
+		}
+		$goal = self::untilMet(['since' => '2026-10-01']);
+		// 3, 6, 9 Oct; then 12, 15, 18 Oct; …: the 8th closes on 11 Dec, after 9 days each
+		$before = self::asOf('2026-12-16', self::ticks($dates), $goal);
+		$after = self::asOf('2026-12-16', self::ticks(['2026-10-02', ...$dates]), $goal);
+
+		$this->assertSame(['from' => '2026-12-12', 'to' => '2026-12-21'], $before['period']);
+		$this->assertSame([8, 8, 1], [$before['periodsMet'], $before['periodsEvaluated'], $before['progress']]);
+		// One tick earlier fills the first period by 6 Oct, so each later one closes a tick earlier
+		$this->assertSame(['from' => '2026-12-09', 'to' => '2026-12-18'], $after['period']);
+		$this->assertSame([8, 8, 2], [$after['periodsMet'], $after['periodsEvaluated'], $after['progress']]);
+	}
+
+	public function testANewGoalFromTodayCutsAnOverduePeriodShort(): void {
+		$g = self::evaluate(self::ticks(['2026-12-03', '2026-12-08']), [
+			self::untilMet(['until' => '2026-12-12']),
+			self::untilMet(['id' => 2, 'since' => '2026-12-12']),
+		], '2026-12-12');
+
+		$this->assertSame(['from' => '2026-12-12', 'to' => '2026-12-21'], $g['period']);
+		$this->assertNull($g['current']);
+		$this->assertSame(0, $g['periodsEvaluated']);
+	}
+
+	public function testEndingAnOverdueGoalCutsItsPeriodShort(): void {
+		// 1 to 3 Nov met, then overdue since 14 Nov
+		$g = self::evaluate(self::ticks(['2026-11-01', '2026-11-02', '2026-11-03']), [self::untilMet(['since' => '2026-11-01', 'until' => '2026-12-12'])], '2026-12-12');
+
+		$this->assertSame([null, null, null], [$g['versionId'], $g['state'], $g['current']]);
+		$this->assertSame([1, 1], [$g['periodsMet'], $g['periodsEvaluated']]);
+	}
+
+	public function testAnEndedUntilMetGoalKeepsThePeriodsItReached(): void {
+		$g = self::evaluate(self::ticks(['2026-12-03', '2026-12-06', '2026-12-09', '2026-12-10', '2026-12-11']), [self::untilMet(['until' => '2026-12-10'])], '2026-12-12');
+
+		$this->assertNull($g['period']);
+		$this->assertSame([1, 1], [$g['periodsMet'], $g['periodsEvaluated']]);
+	}
+
+	public function testTheDayBeforeAnUntilMetVersionEndsItsPeriodWasStillOpen(): void {
+		// As calendar periods: `to` the day before `until` answers as that day did
+		$g = self::evaluate(self::ticks(['2026-12-03', '2026-12-08']), [self::untilMet(['until' => '2026-12-12'])], '2026-12-11');
+
+		$this->assertSame('overdue', $g['state']);
+	}
+
+	public function testUntilMetIsAPeriodOfItsOwn(): void {
+		$ticks = self::ticks(self::range('2026-11-01', '2026-12-04'));
+		$counts = function (array $first, array $second) use ($ticks): array {
+			$g = self::evaluate($ticks, [['since' => '2026-11-11', 'until' => '2026-12-01'] + $first, ['id' => 2, 'since' => '2026-12-01'] + $second], '2026-12-04');
+			return [$g['periodsEvaluated'], $g['current']['from']];
+		};
+		$tenDays = self::untilMet(['comparison' => 'atLeast', 'value' => 3]);
+
+		// Fixed, then untilMet, on the same days: a new stretch
+		$this->assertSame([1, '2026-12-01'], $counts(['periodType' => 'fixed'] + $tenDays, $tenDays));
+		// The same period carries on: 11 to 13 Nov, …, 26 to 28 Nov, 29 and 30 Nov cut short, 1 to 3 Dec
+		$this->assertSame([7, '2026-11-11'], $counts($tenDays, $tenDays));
+		// 1 day too, unlike calendar and fixed
+		$oneDay = ['value' => 1, 'count' => 1] + $tenDays;
+		$this->assertSame([3, '2026-12-01'], $counts(['periodType' => 'calendar'] + $oneDay, $oneDay));
+		$this->assertSame([3, '2026-12-01'], $counts(['periodType' => 'fixed'] + $oneDay, $oneDay));
+	}
+
+	/**
+	 * @return list<array{string, int, string, string, bool}>
+	 */
+	public static function untilMetGaps(): array {
+		return [
+			['day', 10, '2026-12-01', '2026-12-01', true],
+			['day', 10, '2026-12-01', '2026-12-02', false],
+			['week', 2, '2026-12-01', '2026-12-07', true],
+			['week', 2, '2026-12-01', '2026-12-08', false],
+			['month', 3, '2026-12-01', '2026-12-31', true],
+			['month', 3, '2026-12-01', '2027-01-01', false],
+		];
+	}
+
+	/**
+	 * A whole day, 7 days or a month without a goal, whatever the count, starts the goal streak afresh.
+	 *
+	 * @dataProvider untilMetGaps
+	 */
+	public function testAGapBetweenUntilMetVersions(string $unit, int $count, string $until, string $since, bool $carries): void {
+		$goal = self::untilMet(['comparison' => 'atLeast', 'value' => 1, 'unit' => $unit, 'count' => $count]);
+		$g = self::evaluate(['2026-11-30' => 1, $since => 1], [
+			['since' => '2026-11-30', 'until' => $until] + $goal,
+			['id' => 2, 'since' => $since] + $goal,
+		], $since);
+
+		$this->assertSame($carries ? 2 : 1, $g['current']['length']);
+		$this->assertSame($carries ? '2026-11-30' : $since, $g['current']['from']);
+	}
+
+	public function testAnOpenUntilMetPeriodSureToBeMissedIsAGoalBreakAtOnce(): void {
+		// 1 to 3 Dec met; the next from 4 Dec, expected by 13 Dec
+		$met = ['2026-12-01', '2026-12-02', '2026-12-03'];
+		$on = fn (string $day, array $more = []): array => self::asOf($day, self::ticks([...$met, ...$more]), self::untilMet());
+		$streak = self::goalRun(true, 1, '2026-12-01', '2026-12-03');
+
+		$this->assertSame(self::goalRun(true, 2, '2026-12-01', '2026-12-06'), $on('2026-12-06', ['2026-12-04', '2026-12-05', '2026-12-06'])['current']);
+		$this->assertSame(['neededToday', $streak], [$on('2026-12-11')['state'], $on('2026-12-11')['current']]);
+
+		$cant = $on('2026-12-12');
+		$this->assertSame(['cantBeMet', self::goalRun(false, 1, '2026-12-04', '2026-12-12')], [$cant['state'], $cant['current']]);
+		// Periods met and the longest goal streak only know finished periods
+		$this->assertSame([1, 1, $streak], [$cant['periodsMet'], $cant['periodsEvaluated'], $cant['longestStreak']]);
+
+		$overdue = $on('2026-12-20');
+		$this->assertSame(['overdue', self::goalRun(false, 1, '2026-12-04', '2026-12-20')], [$overdue['state'], $overdue['current']]);
+	}
+
+	public function testAnOverduePeriodAddsToAGoalBreakAndAtLimitChangesNothing(): void {
+		// 1 to 14 Dec late, the next from 15 Dec expected by 24 Dec
+		$g = self::asOf('2026-12-27', self::ticks(['2026-12-03', '2026-12-08', '2026-12-14']), self::untilMet());
+		$this->assertSame(self::goalRun(false, 2, '2026-12-01', '2026-12-27'), $g['current']);
+
+		$counter = self::untilMet(['value' => 8, 'count' => 3]);
+		$atLimit = self::asOf('2026-12-02', ['2026-12-01' => 8, '2026-12-02' => 8], $counter, 'counter');
+		$this->assertSame(['atLimit', self::goalRun(true, 1, '2026-12-01', '2026-12-01')], [$atLimit['state'], $atLimit['current']]);
+		$over = self::asOf('2026-12-02', ['2026-12-01' => 8, '2026-12-02' => 9], $counter, 'counter');
+		$this->assertSame(['overLimit', self::goalRun(false, 1, '2026-12-02', '2026-12-02')], [$over['state'], $over['current']]);
+	}
+
+	public function testACalendarGoalStillEndsItsGoalStreakOnlyWhenThePeriodEnds(): void {
+		// The rule above is untilMet's alone
+		$g = self::evaluate(self::ticks(['2026-11-23', '2026-11-24', '2026-11-25']), [['since' => '2026-11-23']], '2026-12-06');
+
+		$this->assertSame(['cantBeMet', self::goalRun(true, 1, '2026-11-23', '2026-11-29')], [$g['state'], $g['current']]);
+	}
+
+	public function testAnArchivedTracksOverduePeriodStaysAsOfTheArchiveDay(): void {
+		// The end day is the archive day, with no real today
+		$g = self::evaluate(self::ticks(['2026-12-03', '2026-12-08']), [self::untilMet()], '2026-12-12');
+
+		$this->assertSame(['overdue', false], [$g['state'], $g['neededAtDayStart']]);
+		$this->assertSame('2026-12-12', $g['current']['to']);
+	}
+
+	public function testThreeYearsOfDailyEntriesAreWalkedOnce(): void {
+		// 1112 days: about 1 ms, the same as a fixed goal of 3 days (PHP 8.3, 16 Dec 2026)
+		$values = self::ticks(self::range('2023-12-01', '2026-12-16'), 2);
+		$g = self::asOf('2026-12-16', $values, self::untilMet(['comparison' => 'atLeast', 'value' => 6, 'since' => '2023-12-01']), 'counter');
+
+		// 370 periods of 3 days, then 15 and 16 Dec
+		$this->assertSame([370, 370, 4], [$g['periodsMet'], $g['periodsEvaluated'], $g['progress']]);
+		$this->assertSame(['from' => '2026-12-15', 'to' => '2026-12-24'], $g['period']);
+	}
+
+	// --- A 1-day Number goal in total ---
+
+	public function testADailyTotalMissesAnEmptyDayWhereAnAverageSkipsIt(): void {
+		$values = ['2026-12-01' => 12000, '2026-12-03' => 10000];
+		$daily = ['value' => 10000, 'unit' => 'day', 'since' => '2026-12-01'];
+		$total = self::evaluate($values, [['aggregate' => 'sum'] + $daily], '2026-12-04', 'number', self::MONDAY, 0);
+		$average = self::evaluate($values, [['aggregate' => 'average'] + $daily], '2026-12-04', 'number', self::MONDAY, 0);
+
+		$this->assertSame([2, 3], [$total['periodsMet'], $total['periodsEvaluated']]);
+		$this->assertSame([2, 2], [$average['periodsMet'], $average['periodsEvaluated']]);
+		$this->assertSame(['neededToday', 'noEntries'], [$total['state'], $average['state']]);
+		// Settled once today has its value
+		$this->assertSame('cantBeMet', self::evaluate($values + ['2026-12-04' => 9000], [['aggregate' => 'sum'] + $daily], '2026-12-04', 'number', self::MONDAY, 0)['state']);
+	}
 }

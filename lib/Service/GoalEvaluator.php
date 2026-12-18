@@ -14,12 +14,20 @@ use OCA\Tickbuddy\ResponseDefinitions;
  * is for day streaks: clients read its answer and never work it out again.
  *
  * The rules:
- * - A version's periods are laid out by its period type, in {@see periodAt}
- *   alone. Calendar: N weeks or N months, anchored on the week (from the
+ * - Calendar and fixed periods are laid out from the version's dates, in
+ *   {@see periodAt} alone; untilMet ones from the log, in
+ *   {@see untilMetPeriods}. Calendar: N weeks or N months, anchored on the week (from the
  *   user's first day of the week) or month holding its `since`, counting in
  *   blocks of N from there; days before `since` inside the first period count.
  *   Fixed: blocks of N days from `since` itself. A 1-day goal may be either,
  *   and both lay it out the same: one day from `since`.
+ * - UntilMet (spec tickbuddy-goals-until-met; "at least" and "exactly" only, a
+ *   Number only in total, a value above 0): the first period starts on `since`
+ *   and each one ends on the day its measure reaches the value; the next
+ *   starts the day after, with nothing carried over. N days, 7 N days or N
+ *   months ({@see monthPeriodLastDay}) only set the expected last day: past it
+ *   the period stays open, `overdue`, and one reached late is missed. So an
+ *   edit to an earlier day can move every later period.
  * - A period belongs to a version when it starts before `until` (not counted)
  *   and on or before the end day E. It is finished when it ends before E and
  *   before `until` (it gets a result), open when it holds E while the version
@@ -34,7 +42,9 @@ use OCA\Tickbuddy\ResponseDefinitions;
  *   covers. Goal streaks and breaks are
  *   runs of met or missed results within a stretch, skipping periods without
  *   a result. The open period adds to the current goal streak (or starts one)
- *   once it is met; otherwise it changes nothing.
+ *   once it is met; otherwise it changes nothing, except that an untilMet one
+ *   already sure to be missed ({@see MISSED_STATES}) counts as missed at once,
+ *   as it can stay open for weeks.
  * - The open period is `met` once its result holds whatever its open days
  *   bring, for any comparison ({@see openState}).
  * - Longest goal streak and periods met cover every version with the period
@@ -79,7 +89,9 @@ final class GoalEvaluator {
 	public const PERIOD_CALENDAR = 'calendar';
 	/** Blocks of N days from `since`, aligned to nothing in the calendar; 1 day too */
 	public const PERIOD_FIXED = 'fixed';
-	public const PERIOD_TYPES = [self::PERIOD_CALENDAR, self::PERIOD_FIXED];
+	/** Each period ends the day the goal is reached; N days, weeks or months is when that is expected */
+	public const PERIOD_UNTIL_MET = 'untilMet';
+	public const PERIOD_TYPES = [self::PERIOD_CALENDAR, self::PERIOD_FIXED, self::PERIOD_UNTIL_MET];
 
 	public const STATE_ON_TRACK = 'onTrack';
 	public const STATE_NEEDED_TODAY = 'neededToday';
@@ -89,6 +101,13 @@ final class GoalEvaluator {
 	public const STATE_OVER_LIMIT = 'overLimit';
 	public const STATE_NO_ENTRIES = 'noEntries';
 	public const STATE_IN_PROGRESS = 'inProgress';
+	/** UntilMet only: past the expected last day and not reached yet */
+	public const STATE_OVERDUE = 'overdue';
+	/** UntilMet only: reached on the end day, after the expected last day */
+	public const STATE_REACHED_LATE = 'reachedLate';
+
+	/** The states in which an open untilMet period is sure to be missed */
+	private const MISSED_STATES = [self::STATE_CANT_BE_MET, self::STATE_OVERDUE, self::STATE_REACHED_LATE, self::STATE_OVER_LIMIT];
 
 	private const SECONDS_PER_DAY = 86400;
 	private const FINISHED = 'finished';
@@ -129,11 +148,18 @@ final class GoalEvaluator {
 		$openIndex = null;
 		foreach ($versions as $i => $version) {
 			$periods = [];
-			foreach (self::periods($version, $endDay, $weekStart) as [$start, $last, $status]) {
+			$layout = $version['periodType'] === self::PERIOD_UNTIL_MET
+				? self::untilMetPeriods($version, $trackType, $byDay, $endDay)
+				: self::periods($version, $endDay, $weekStart);
+			foreach ($layout as [$start, $last, $status]) {
 				$met = null;
 				if ($status === self::FINISHED) {
 					[$p, $c] = self::measure($version, $trackType, $byDay, $start, $last);
 					$met = self::result($version, $trackType, $p, $c);
+					if ($version['periodType'] === self::PERIOD_UNTIL_MET && $last > self::expectedLastDay($version, $start)) {
+						// Reached late is missed
+						$met = false;
+					}
 				} elseif ($status === self::OPEN) {
 					$open = ['start' => $start, 'last' => $last];
 					$openIndex = $i;
@@ -166,11 +192,19 @@ final class GoalEvaluator {
 			'daysLeft' => null,
 			'neededAtDayStart' => false,
 		];
-		$openMet = false;
+		// What the open period adds to the goal streak: met, missed (untilMet only), or nothing yet
+		$openResult = null;
 		if ($open !== null && $openIndex !== null) {
 			$version = $versions[$openIndex];
-			$state = self::openState($version, $trackType, $byDay, $open['start'], $open['last'], $endDay, $decimalPlaces, $allowNegative);
-			$openMet = $state['state'] === self::STATE_MET;
+			$untilMet = $version['periodType'] === self::PERIOD_UNTIL_MET;
+			$state = $untilMet
+				? self::untilMetState($version, $trackType, $byDay, $open['start'], $open['last'], $endDay)
+				: self::openState($version, $trackType, $byDay, $open['start'], $open['last'], $endDay, $decimalPlaces, $allowNegative);
+			if ($state['state'] === self::STATE_MET) {
+				$openResult = true;
+			} elseif ($untilMet && in_array($state['state'], self::MISSED_STATES, true)) {
+				$openResult = false;
+			}
 			$entry = [
 				'versionId' => $version['id'],
 				'period' => ['from' => self::dateOf($open['start']), 'to' => self::dateOf($open['last'])],
@@ -237,14 +271,16 @@ final class GoalEvaluator {
 			}
 
 			if ($isCurrent) {
-				// A met open period joins the goal streak; otherwise it changes nothing
-				if ($openMet && $open !== null) {
+				// A met open period joins the goal streak, an untilMet one sure to be missed the goal break
+				if ($openResult !== null && $open !== null) {
+					// An untilMet period's expected last day isn't its last: the run goes up to the end day
+					$to = $versions[$openIndex]['periodType'] === self::PERIOD_UNTIL_MET ? $endDay : $open['last'];
 					$last = count($runs) - 1;
-					if ($last >= 0 && $runs[$last]['isStreak']) {
+					if ($last >= 0 && $runs[$last]['isStreak'] === $openResult) {
 						$runs[$last]['length']++;
-						$runs[$last]['to'] = $open['last'];
+						$runs[$last]['to'] = $to;
 					} else {
-						$runs[] = ['isStreak' => true, 'length' => 1, 'from' => $open['start'], 'to' => $open['last']];
+						$runs[] = ['isStreak' => $openResult, 'length' => 1, 'from' => $open['start'], 'to' => $to];
 					}
 				}
 				$current = $runs === [] ? null : self::run($runs[count($runs) - 1]);
@@ -291,7 +327,7 @@ final class GoalEvaluator {
 	}
 
 	/**
-	 * A version's periods up to the end day: [first day, last day, status].
+	 * A calendar or fixed version's periods up to the end day: [first day, last day, status].
 	 *
 	 * @param GoalVersionData $version
 	 * @return \Generator<int, array{0: int, 1: int, 2: string}>
@@ -315,9 +351,74 @@ final class GoalEvaluator {
 	}
 
 	/**
-	 * A version's k-th period (0 is the one holding `since`): [first day, last
-	 * day]. The one place periods are laid out: another period type is
-	 * another arm of the outer match.
+	 * An untilMet version's periods up to the end day, walking its days once:
+	 * [first day, last day, status]. A finished period's last day is the day it
+	 * was reached; an open one's is its expected last day, which can be before
+	 * the end day. One reached on the end day itself is still the open period,
+	 * and finished from the day after.
+	 *
+	 * The first day the measure is at or past the value ends the period, also
+	 * when negative values could take it back under later.
+	 *
+	 * @param GoalVersionData $version
+	 * @param array<int, int> $byDay Days on or before E only
+	 * @return \Generator<int, array{0: int, 1: int, 2: string}>
+	 */
+	private static function untilMetPeriods(array $version, string $type, array $byDay, int $endDay): \Generator {
+		$until = $version['until'] === null ? null : self::day($version['until']);
+		$running = $until === null || $until > $endDay;
+		$lastDay = $until === null ? $endDay : min($endDay, $until - 1);
+		$start = self::day($version['since']);
+		$measure = 0;
+		for ($day = $start; $day <= $lastDay; $day++) {
+			$measure += self::measure($version, $type, $byDay, $day, $day)[0];
+			if ($measure >= $version['value'] && $day < $endDay) {
+				yield [$start, $day, self::FINISHED];
+				$start = $day + 1;
+				$measure = 0;
+			}
+		}
+		if ($start <= $lastDay) {
+			yield [$start, self::expectedLastDay($version, $start), $running ? self::OPEN : self::CUT];
+		}
+	}
+
+	/**
+	 * The day an untilMet period starting on $start is expected to be met by:
+	 * N days, 7 N days (not calendar weeks) or N months from it.
+	 *
+	 * @param GoalVersionData $version
+	 */
+	private static function expectedLastDay(array $version, int $start): int {
+		return match ($version['unit']) {
+			'week' => $start + 7 * $version['count'] - 1,
+			'month' => self::monthPeriodLastDay($start, $version['count']),
+			default => $start + $version['count'] - 1,
+		};
+	}
+
+	/**
+	 * The last day of $months months from $start: the day before the same day
+	 * of the month that many months on. Month ends follow the month end: the
+	 * last day of that month when $start is the last day of its own, or when
+	 * that month has no such day (28 Jan to 27 Feb, 31 Jan to 28 Feb, 28 Feb to
+	 * 31 Mar). Never `modify('+1 month')`, which overflows into the next month.
+	 */
+	public static function monthPeriodLastDay(int $start, int $months): int {
+		$dayOfMonth = $start - self::monthStart($start, 0) + 1;
+		$target = self::monthStart($start, $months);
+		$targetLast = self::monthStart($start, $months + 1) - 1;
+		$startsOnMonthEnd = $start === self::monthStart($start, 1) - 1;
+		if ($startsOnMonthEnd || $target + $dayOfMonth - 1 > $targetLast) {
+			return $targetLast;
+		}
+		return $target + $dayOfMonth - 2;
+	}
+
+	/**
+	 * A calendar or fixed version's k-th period (0 is the one holding `since`):
+	 * [first day, last day]. The one place periods known from dates alone are
+	 * laid out: another such type is another arm of the outer match.
 	 *
 	 * Calendar: the week (from $weekStart) or month holding `since`, then
 	 * blocks of `count` units from there. Fixed, and calendar's 1 day: blocks
@@ -359,12 +460,13 @@ final class GoalEvaluator {
 	}
 
 	/**
-	 * A version's period type for comparing periods: a 1-day goal is calendar whichever it was saved as.
+	 * A version's period type for comparing periods: a 1-day fixed goal is read
+	 * as calendar. An untilMet one never is: an overdue day carries on.
 	 *
 	 * @param GoalVersionData $version
 	 */
 	private static function periodKind(array $version): string {
-		return $version['unit'] === 'day' && $version['count'] === 1 ? self::PERIOD_CALENDAR : $version['periodType'];
+		return $version['periodType'] === self::PERIOD_FIXED && $version['count'] === 1 ? self::PERIOD_CALENDAR : $version['periodType'];
 	}
 
 	/**
@@ -373,7 +475,9 @@ final class GoalEvaluator {
 	 * whatever the count) between the last day of the previous one's periods
 	 * and the first day of the next one's. Periods start on a unit's first
 	 * day, so any day uncovered before the next one's first period is a
-	 * whole unit or more.
+	 * whole unit or more. UntilMet periods start on any day, so there the days
+	 * from `until` to the next `since` must hold a day, 7 days or a month
+	 * ({@see monthPeriodLastDay}) of their own.
 	 *
 	 * @param GoalVersionData $previous
 	 * @param int $previousLast The last day of the previous version's last period
@@ -383,6 +487,10 @@ final class GoalEvaluator {
 	private static function continues(array $previous, int $previousLast, array $next, int $nextStart): bool {
 		if (!self::samePeriod($previous, $next)) {
 			return false;
+		}
+		if ($next['periodType'] === self::PERIOD_UNTIL_MET && $previous['until'] !== null) {
+			$gapStart = self::day($previous['until']);
+			return $nextStart <= self::expectedLastDay(['count' => 1] + $next, $gapStart);
 		}
 		return $nextStart <= $previousLast + 1;
 	}
@@ -538,9 +646,56 @@ final class GoalEvaluator {
 	}
 
 	/**
+	 * An open untilMet period's state as of E. Reached on E, it closes that
+	 * day: `reachedLate` after the expected last day, else `met`, `overLimit`
+	 * past an "exactly" value, or `atLimit` on a Counter exactly at it, whose
+	 * day stays open, so more today would take it over. Not reached: `overdue`
+	 * after the expected last day; until then {@see openState}'s rules, where
+	 * `cantBeMet` means not by that day. `daysLeft` is 0 once closed or overdue.
+	 *
+	 * @param GoalVersionData $version
+	 * @param array<int, int> $byDay Days on or before E only
+	 * @param int $expectedLast The period's expected last day
+	 * @return array{state: string, progress: int, remaining: ?int, daysLeft: int}
+	 */
+	private static function untilMetState(array $version, string $type, array $byDay, int $start, int $expectedLast, int $endDay): array {
+		[$p] = self::measure($version, $type, $byDay, $start, $endDay);
+		$needed = $version['value'] - $p;
+		$late = $endDay > $expectedLast;
+		if ($needed <= 0) {
+			$state = match (true) {
+				$late => self::STATE_REACHED_LATE,
+				$version['comparison'] !== 'exactly' => self::STATE_MET,
+				$needed < 0 => self::STATE_OVER_LIMIT,
+				$type === 'counter' => self::STATE_AT_LIMIT,
+				default => self::STATE_MET,
+			};
+			return ['state' => $state, 'progress' => $p, 'remaining' => null, 'daysLeft' => 0];
+		}
+		if ($late) {
+			return ['state' => self::STATE_OVERDUE, 'progress' => $p, 'remaining' => $needed, 'daysLeft' => 0];
+		}
+
+		$endOpen = $type === 'counter' || !isset($byDay[$endDay]);
+		$daysLeft = $expectedLast - $endDay + ($endOpen ? 1 : 0);
+		$state = match (true) {
+			// A count adds at most 1 a day; a total can take any amount while a day is open
+			$type === 'boolean' || $type === 'choice' => match (true) {
+				$needed > $daysLeft => self::STATE_CANT_BE_MET,
+				$needed === $daysLeft && $endOpen => self::STATE_NEEDED_TODAY,
+				default => self::STATE_ON_TRACK,
+			},
+			$endDay < $expectedLast => self::STATE_ON_TRACK,
+			default => $endOpen ? self::STATE_NEEDED_TODAY : self::STATE_CANT_BE_MET,
+		};
+		return ['state' => $state, 'progress' => $p, 'remaining' => $needed, 'daysLeft' => $daysLeft];
+	}
+
+	/**
 	 * Whether the open period needed a tick on E as the day began: openState's
 	 * `neededToday` rule with E's own entry left out, so a tick on E never
-	 * changes it (the goal filter's "Needed today"). Never for an average.
+	 * changes it (the goal filter's "Needed today"). Never for an average;
+	 * always on an untilMet period already past its expected last day.
 	 *
 	 * @param GoalVersionData $version
 	 * @param array<int, int> $byDay Days on or before E only
@@ -548,6 +703,10 @@ final class GoalEvaluator {
 	private static function neededAtDayStart(array $version, string $type, array $byDay, int $start, int $last, int $endDay): bool {
 		if (($type === 'number' && $version['aggregate'] === 'average') || $version['comparison'] === 'atMost') {
 			return false;
+		}
+		if ($endDay > $last) {
+			// Only an untilMet period can be open past its last day: overdue as the day began
+			return true;
 		}
 		$lo = $version['value'];
 		[$p] = $endDay > $start ? self::measure($version, $type, $byDay, $start, $endDay - 1) : [0, 0];

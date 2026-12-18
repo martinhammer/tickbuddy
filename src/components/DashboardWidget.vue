@@ -6,7 +6,7 @@ import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import { fetchStats, fetchTicks, fetchTracks } from '../api.ts'
 import { addDays, fmtDate, parseDateStr, todayStr, userLocale } from '../dates.ts'
-import { widgetGoalText } from '../goals.ts'
+import { isNeededState, widgetGoalText } from '../goals.ts'
 import { fillFor, getPrimaryColor, trackLevel, trackValueText } from '../heatmap.ts'
 import { MDI_BULLSEYE_ARROW } from '../icons.ts'
 import type { Tick, Track, TrackStats } from '../types.ts'
@@ -140,7 +140,7 @@ function goalOf(track: Track, trackStats: TrackStats | undefined): Row['goal'] {
 	if (!version || !goalStats) return null
 	return {
 		...widgetGoalText(goalStats, version, track, today.value),
-		needed: goalStats.state === 'neededToday',
+		needed: isNeededState(goalStats.state),
 	}
 }
 

@@ -20,9 +20,11 @@ namespace OCA\Tickbuddy;
  *     label: string,
  * }
  *
- * A goal's period: `type` "calendar" (weeks, months and 1 day) or "fixed"
- * (days; a 1-day goal may be either, evaluated alike; clients show any other
- * type and unit pair read-only), `unit` "day", "week" or "month", `count` 1
+ * A goal's period: `type` "calendar" (weeks, months and 1 day), "fixed"
+ * (days; a 1-day goal may be either, evaluated alike) or "untilMet" (any unit:
+ * each period ends the day the goal is met, expected within `count` units, and
+ * the next one starts the day after); clients show any other type and unit
+ * pair read-only. `unit` "day", "week" or "month", `count` 1
  * to 99 (a day's may be left out on writes, meaning 1).
  *
  * @psalm-type TickbuddyGoalPeriod = array{
@@ -154,8 +156,10 @@ namespace OCA\Tickbuddy;
  * began, whatever today's tick: false with no current version, an end day
  * other than today, or an archived track.
  * `state` is "onTrack", "neededToday", "met", "cantBeMet", "atLimit",
- * "overLimit", "noEntries" or "inProgress". Goal streaks and breaks count
- * periods. Progress can exceed 32 bits.
+ * "overLimit", "noEntries" or "inProgress", and on an "untilMet" goal also
+ * "overdue" or "reachedLate"; there `period.to` is the expected last day,
+ * which can be before the end day. Goal streaks and breaks count periods.
+ * Progress can exceed 32 bits.
  *
  * @psalm-type TickbuddyGoalStats = array{
  *     goalId: int,

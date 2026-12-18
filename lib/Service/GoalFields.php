@@ -9,9 +9,10 @@ namespace OCA\Tickbuddy\Service;
  * (create, add a version, fix) and the JSON import accept. Values are as
  * stored: a count or a Counter value as is, a Number in thousandths.
  *
- * Checks run in the order comparison, period (type, unit, count), aggregate, options, value,
- * value2, then the values against the comparison, so the first wrong field
- * is the one named.
+ * Checks run in the order comparison, period (type, unit, count), the
+ * comparison against the period type, aggregate, options, value, value2, then
+ * the values against the comparison and the period type, so the first wrong
+ * field is the one named.
  */
 final class GoalFields {
 	public const MAX_PERIOD_COUNT = 99;
@@ -48,7 +49,11 @@ final class GoalFields {
 		}
 
 		[$periodType, $unit, $count] = self::period($params['period'] ?? null, $keepType);
-		$aggregate = self::aggregate($params['aggregate'] ?? null, $type, $unit, $count);
+		$untilMet = $periodType === GoalEvaluator::PERIOD_UNTIL_MET;
+		if ($untilMet && $comparison !== 'atLeast' && $comparison !== 'exactly') {
+			throw new InvalidValueException('A goal whose next period starts when it\'s met takes at least or exactly');
+		}
+		$aggregate = self::aggregate($params['aggregate'] ?? null, $type, $untilMet, $unit === 'day' && $count === 1);
 		$options = self::options($params['options'] ?? null, $type, $optionCount);
 
 		$isCount = $type === 'boolean' || $type === 'choice';
@@ -104,6 +109,10 @@ final class GoalFields {
 		if ($value2 !== null && $value >= $value2) {
 			throw new InvalidValueException('The first value must be below the second');
 		}
+		// Reached before anything is logged, every period would end on its first day
+		if ($untilMet && $value <= 0) {
+			throw new InvalidValueException('A goal whose next period starts when it\'s met needs a value above 0');
+		}
 
 		return new self($comparison, $value, $value2, $aggregate, $periodType, $unit, $count, $options);
 	}
@@ -141,7 +150,7 @@ final class GoalFields {
 
 	/**
 	 * The period's type, unit and count. Calendar goes with weeks, months and
-	 * 1 day, fixed with days, so a 1-day goal takes either; any other pair is
+	 * 1 day, fixed with days, untilMet with every unit; any other pair is
 	 * refused as an unknown type. Missing or empty: the Fix's own type when it
 	 * still fits, else fixed for 2 or more days and calendar otherwise.
 	 *
@@ -186,20 +195,24 @@ final class GoalFields {
 
 	/**
 	 * Whether a period type goes with a unit and count: calendar with weeks,
-	 * months and 1 day, fixed with days.
+	 * months and 1 day, fixed with days, untilMet with every unit.
 	 */
 	private static function fits(string $type, string $unit, int $count): bool {
 		return match ($type) {
 			GoalEvaluator::PERIOD_CALENDAR => $unit !== 'day' || $count === 1,
 			GoalEvaluator::PERIOD_FIXED => $unit === 'day',
+			GoalEvaluator::PERIOD_UNTIL_MET => true,
 			default => false,
 		};
 	}
 
 	/**
+	 * A Number's sum or average. Missing: sum on an untilMet goal (which takes
+	 * nothing else), average on any other 1-day goal, refused elsewhere.
+	 *
 	 * @throws InvalidValueException
 	 */
-	private static function aggregate(mixed $aggregate, string $type, string $unit, int $count): ?string {
+	private static function aggregate(mixed $aggregate, string $type, bool $untilMet, bool $oneDay): ?string {
 		$sent = $aggregate !== null && $aggregate !== '';
 		if ($type !== 'number') {
 			if ($sent) {
@@ -210,14 +223,16 @@ final class GoalFields {
 		if ($sent && (!is_string($aggregate) || !in_array($aggregate, GoalEvaluator::AGGREGATES, true))) {
 			throw new InvalidValueException('Unknown value "' . self::shown($aggregate) . '" for aggregate');
 		}
-		if ($unit === 'day' && $count === 1) {
-			// An empty day isn't evaluated, so a day's sum would be its one entry: stored as an average
-			if ($aggregate === 'sum') {
-				throw new InvalidValueException('A goal per day is always an average');
-			}
-			return 'average';
+		if ($untilMet && $sent && $aggregate !== 'sum') {
+			throw new InvalidValueException('A goal whose next period starts when it\'s met is always in total');
 		}
 		if (!$sent) {
+			if ($untilMet) {
+				return 'sum';
+			}
+			if ($oneDay) {
+				return 'average';
+			}
 			throw new InvalidValueException('Number goals need sum or average');
 		}
 		/** @var string $aggregate */

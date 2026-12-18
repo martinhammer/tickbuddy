@@ -1,6 +1,6 @@
 import type { Track } from './types.ts'
 
-/** A current goal as the Journal shows it: the target, in the theme colour while needed today, and the title's line */
+/** A current goal as the Journal shows it: the target, in the theme colour while needed today or overdue, and the title's line */
 export interface JournalGoal {
 	needed: boolean
 	/** "◎ At least 5 times per week · Needed today" (journalGoalTitle) */
