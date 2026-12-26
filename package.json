@@ -37,7 +37,7 @@
     "@nextcloud/vite-config": "^2.5.4",
     "@types/sortablejs": "^1.15.9",
     "@vue/tsconfig": "^0.9.1",
-    "typescript": "^5.9.3",
+    "typescript": "^7.1.2",
     "vite": "^7.2.7",
     "vitest": "^5.1.2",
     "vue-tsc": "^3.4.2"
